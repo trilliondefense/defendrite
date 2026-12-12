@@ -23,3 +23,33 @@
    ```
 
 ---
+
+#### Sample MCP Configuration :
+
+This is just a sample configuration, change and add more servers as needed.
+Also make sure that all servers are reachable where the desktop app is running.
+
+```bash
+{
+  "servers": [
+    {
+      "name": "filesystem",
+      "enabled": true,
+      "transport": "stdio",
+      "command": "filesystem",
+      "args": [],
+      "env": {},
+      "url": null
+    },
+    {
+      "name": "osint",
+      "enabled": true,
+      "transport": "streamable_http",
+      "command": "",
+      "args": [],
+      "env": {},
+      "url": "url_to_osint_mcp_server"
+    },
+  ]
+}
+```
