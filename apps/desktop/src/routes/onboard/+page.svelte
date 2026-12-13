@@ -1,5 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import { Store } from '@tauri-apps/plugin-store';
 
   let currentStep = $state(1);
 
@@ -7,7 +8,6 @@
   let databaseKey = $state('');
 
   let copied = $state(false);
-  let saved = $state(false);
 
   const generateCommand = 'openssl rand -hex 32';
 
@@ -34,7 +34,7 @@
     currentStep = 1;
   }
 
-  function handleSubmit(event: SubmitEvent) {
+  async function handleSubmit(event: SubmitEvent) {
     event.preventDefault();
 
     const trimmedName = userName.trim();
@@ -43,9 +43,9 @@
     if (!trimmedName || !trimmedKey) return;
 
     localStorage.setItem('userName', trimmedName);
-    localStorage.setItem('databaseKey', trimmedKey);
+    const store = await Store.load('settings.json');
+    await store.set('HARNESS_HISTORY_DB_KEY', { value: trimmedKey });
 
-    saved = true;
     goto('/', { replaceState: true });
   }
 </script>
@@ -56,8 +56,7 @@
       <img src="/favicon.png" alt="" class="app-logo" />
 
       <div>
-        <h1>Welcome</h1>
-        <p>Let's get your application ready.</p>
+        <h1>Let's get your application ready.</h1>
       </div>
     </header>
 
@@ -74,8 +73,6 @@
 
     {#if currentStep === 1}
       <section class="step-content">
-        <span class="step-label">STEP 01</span>
-
         <h2>What should we call you?</h2>
 
         <p class="description">Enter a username to personalize your application experience.</p>
@@ -108,8 +105,6 @@
       </section>
     {:else}
       <section class="step-content">
-        <span class="step-label">STEP 02</span>
-
         <h2>Set up your database key</h2>
 
         <p class="description">
@@ -152,18 +147,9 @@
               <span aria-hidden="true">→</span>
             </button>
           </div>
-
-          {#if saved}
-            <p class="success-message" role="status">Setup completed successfully.</p>
-          {/if}
         </form>
       </section>
     {/if}
-
-    <footer class="setup-footer">
-      <span>Application setup</span>
-      <span>Configuration required</span>
-    </footer>
   </section>
 </main>
 
@@ -220,12 +206,6 @@
     font-weight: 600;
   }
 
-  .setup-header p {
-    margin: 0;
-    color: #858585;
-    font-size: 13px;
-  }
-
   .progress-section {
     margin-bottom: 55px;
   }
@@ -253,15 +233,6 @@
 
   .progress-fill.complete {
     width: 100%;
-  }
-
-  .step-label {
-    display: block;
-    margin-bottom: 15px;
-    color: #999;
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 1.5px;
   }
 
   .step-content h2 {
@@ -412,24 +383,6 @@
     background: #eeeeea;
   }
 
-  .success-message {
-    margin-top: 20px;
-    color: #397b51;
-    font-size: 12px;
-    text-align: right;
-  }
-
-  .setup-footer {
-    display: flex;
-    justify-content: space-between;
-    gap: 15px;
-    margin-top: 65px;
-    padding-top: 18px;
-    border-top: 1px solid #e7e7e3;
-    color: #999;
-    font-size: 11px;
-  }
-
   @media (max-width: 600px) {
     .setup-screen {
       padding: 40px 22px;
@@ -449,10 +402,6 @@
 
     .instruction {
       padding: 16px;
-    }
-
-    .setup-footer {
-      margin-top: 50px;
     }
   }
 </style>
