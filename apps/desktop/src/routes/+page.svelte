@@ -1,11 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
+  import { Store } from '@tauri-apps/plugin-store';
 
-  onMount(() => {
+  onMount(async () => {
     const userName = localStorage.getItem('userName');
+    const store = await Store.load('settings.json');
+    const savedDBKey = await store.get<{ value: string }>('HARNESS_HISTORY_DB_KEY');
 
-    if (userName?.trim()) {
+    if (userName?.trim() || (savedDBKey && savedDBKey.value?.trim())) {
       goto('/app/newchat', { replaceState: true });
     } else {
       goto('/onboard', { replaceState: true });
