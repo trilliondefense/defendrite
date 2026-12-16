@@ -392,7 +392,7 @@ pub async fn handle_agent_request(
         }
     };
 
-    // 5. Retrieve Gemini API key.
+    // 5. Retrieve ProviderAgent API key.
 
     let api_key = match store.get("HARNESS_MODEL_API_KEY") {
         Some(value) => match value.get("value").and_then(|v| v.as_str()) {
@@ -412,14 +412,14 @@ pub async fn handle_agent_request(
         }
     };
 
-    // 6. Retrieve configured Gemini model.
+    // 6. Retrieve configured ProviderAgent model.
 
     let model = match store.get("HARNESS_MODEL_NAME") {
         Some(value) => match value.get("value").and_then(|v| v.as_str()) {
             Some(name) if !name.trim().is_empty() => name.to_string(),
-            _ => "gemini-1.5-flash".to_string(),
+            _ => "ProviderAgent-1.5-flash".to_string(),
         },
-        None => "gemini-1.5-flash".to_string(),
+        None => "ProviderAgent-1.5-flash".to_string(),
     };
 
     // 7. Load history ONLY for the selected conversation.
@@ -522,9 +522,9 @@ pub async fn handle_agent_request(
     };
 
     if answer.trim().is_empty() {
-        eprintln!("Gemini returned no generated text.");
+        eprintln!("ProviderAgent returned no generated text.");
 
-        return emit_error(app_handle, "Gemini returned an empty response.");
+        return emit_error(app_handle, "ProviderAgent returned an empty response.");
     }
 
     if let Err(error) =
