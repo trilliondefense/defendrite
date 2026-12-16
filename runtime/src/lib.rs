@@ -500,7 +500,9 @@ pub async fn handle_agent_request(
 
     let provider = store
         .get("AGENT_PROVIDER")
-        .and_then(|v| v.as_str().map(str::to_lowercase))
+        .and_then(|v| v.get("value").and_then(|val| val.as_str()).map(str::to_owned))
+        .map(|s| s.trim().to_owned()) // or filter before to_owned if you want original whitespace
+        .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "google".to_string());
 
     let answer = match crate::agent::r#loop::run(contents, &api_key, &model, provider,app_handle).await {

@@ -22,8 +22,8 @@
 
   let apiKey = $state('');
   let modelName = $state('gemini-3.5-flash-lite');
+  let provider = $state('google');
   let dbHistoryKey = $state('');
-  let currentPrompt = $state('');
   let streamingOutput = $state('');
   let statusLog = $state('');
   let isProcessing = $state(false);
@@ -45,6 +45,8 @@
         await store.set('HARNESS_MODEL_API_KEY', { value: apiKey });
         await store.set('HARNESS_MODEL_NAME', { value: modelName });
         await store.set('HARNESS_HISTORY_DB_KEY', { value: dbHistoryKey });
+        await store.set('AGENT_PROVIDER', { value: provider });
+        
         const parsed = JSON.parse(config);
 
         loading = true;
@@ -113,12 +115,15 @@
         const savedKey = await store.get<{ value: string }>('HARNESS_MODEL_API_KEY');
         const savedModel = await store.get<{ value: string }>('HARNESS_MODEL_NAME');
         const savedDBKey = await store.get<{ value: string }>('HARNESS_HISTORY_DB_KEY');
+        const savedProvider = await store.get<{ value: string }>('AGENT_PROVIDER');
 
         if (savedKey) apiKey = savedKey.value;
         if (savedModel) modelName = savedModel.value;
         if (savedDBKey) dbHistoryKey = savedDBKey.value;
+        if (savedProvider) provider = savedProvider.value;
 
         localStorage.setItem('modelName', modelName);
+        localStorage.setItem('provider', provider);
         // Listen to token-by-token stream emissions from Rust runtime
         const unlistenToken = await listen<{ token: string }>('agent-token', (event) => {
           streamingOutput += event.payload.token;
@@ -397,6 +402,27 @@
               type="text"
               bind:value={modelName}
               placeholder="AIzaSy..."
+              style="flex: 1; padding: 0.5rem 0.75rem; border-radius: 4px; border: 1px solid #ccc; font-family: monospace; font-size: 0.9rem;"
+            />
+          </div>
+        </div>
+        <div
+          class="setting-row credentials-row"
+          style="flex-direction: column; align-items: flex-start; gap: 0.75rem;"
+        >
+          <div class="setting-copy">
+            <h3>Provider Name</h3>
+            <p>
+              Configure your personal developer key to authenticate with Gemini model runtimes
+              locally.
+            </p>
+          </div>
+
+          <div style="display: flex; gap: 0.5rem; width: 100%;">
+            <input
+              type="text"
+              bind:value={provider}
+              placeholder="google"
               style="flex: 1; padding: 0.5rem 0.75rem; border-radius: 4px; border: 1px solid #ccc; font-family: monospace; font-size: 0.9rem;"
             />
           </div>
