@@ -21,7 +21,7 @@
   let error = $state('');
 
   let apiKey = $state('');
-  let modelName = $state('gemini-1.5-flash');
+  let modelName = $state('gemini-3.5-flash-lite');
   let dbHistoryKey = $state('');
   let currentPrompt = $state('');
   let streamingOutput = $state('');
