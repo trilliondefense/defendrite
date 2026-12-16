@@ -7,6 +7,7 @@ use crate::mcp::types::McpTool;
 pub struct GeminiTurn {
     pub parts: Vec<Value>,
     pub text: String,
+    pub thinking: String,
 }
 
 pub fn convert_tools(tools: &[McpTool]) -> Value {
@@ -15,7 +16,6 @@ pub fn convert_tools(tools: &[McpTool]) -> Value {
         .map(|tool| {
             let mut schema = tool.input_schema.clone();
 
-            // Clean the top-level schema and any nested object parameters
             clean_gemini_schema(&mut schema);
 
             json!({
@@ -26,8 +26,6 @@ pub fn convert_tools(tools: &[McpTool]) -> Value {
         })
         .collect();
 
-    // Correct nesting structure: An array containing a single Tool Object
-    // that wraps the function declarations list.
     json!([
         {
             "function_declarations": declarations
@@ -35,16 +33,13 @@ pub fn convert_tools(tools: &[McpTool]) -> Value {
     ])
 }
 
-/// Recursively removes JSON schema keywords that Gemini's parser rejects
 fn clean_gemini_schema(value: &mut Value) {
     if let Some(obj) = value.as_object_mut() {
-        // Strip top-level metadata and draft keys
         obj.remove("$schema");
         obj.remove("$defs");
         obj.remove("definitions");
         obj.remove("$comment");
 
-        // Recursively clean inner properties (e.g. if an object parameter has nested structures)
         if let Some(properties) = obj.get_mut("properties") {
             if let Some(prop_obj) = properties.as_object_mut() {
                 for (_, prop_value) in prop_obj.iter_mut() {
@@ -53,7 +48,6 @@ fn clean_gemini_schema(value: &mut Value) {
             }
         }
 
-        // Also clean items array schemas if the parameter type is an "array"
         if let Some(items) = obj.get_mut("items") {
             clean_gemini_schema(items);
         }
@@ -69,6 +63,7 @@ pub async fn generate(
     system_prompt: &str,
     app_handle: &AppHandle,
 ) -> Result<GeminiTurn, Box<dyn std::error::Error + Send + Sync>> {
+
     let url = format!(
         "https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse"
     );
@@ -86,14 +81,23 @@ pub async fn generate(
                         "text": system_prompt
                     }
                 ]
+            },
+            "generationConfig": {
+                "thinkingConfig": {
+                    "includeThoughts": true,
+                    "thinkingLevel": "MEDIUM"
+                }
             }
         }))
         .send()
         .await?;
 
+
     if !response.status().is_success() {
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
+
+        eprintln!("[GEMINI] HTTP ERROR: {}", body);
 
         return Err(format!("Gemini HTTP {status}: {body}").into());
     }
@@ -103,13 +107,18 @@ pub async fn generate(
 
     let mut parts = Vec::new();
     let mut text = String::new();
+    let mut thinking = String::new();
+
     while let Some(chunk_result) = stream.next().await {
         let chunk = chunk_result?;
 
         buffer.extend_from_slice(&chunk);
 
-        while let Some(position) = buffer.iter().position(|b| *b == b'\n') {
-            let mut line: Vec<u8> = buffer.drain(..=position).collect();
+        while let Some(position) =
+            buffer.iter().position(|b| *b == b'\n')
+        {
+            let mut line: Vec<u8> =
+                buffer.drain(..=position).collect();
 
             line.pop();
 
@@ -117,24 +126,52 @@ pub async fn generate(
                 line.pop();
             }
 
-            process_sse_line(&line, &mut parts, &mut text, app_handle)?;
+            process_sse_line(
+                &line,
+                &mut parts,
+                &mut text,
+                &mut thinking,
+                app_handle,
+            )?;
         }
     }
 
-    // Process a final line without a newline.
+    // Process final line without newline.
     if !buffer.is_empty() {
-        process_sse_line(&buffer, &mut parts, &mut text, app_handle)?;
+        process_sse_line(
+            &buffer,
+            &mut parts,
+            &mut text,
+            &mut thinking,
+            app_handle,
+        )?;
     }
 
-    Ok(GeminiTurn { parts, text })
+
+    // Handle thinking-only responses.
+    if text.trim().is_empty() && !thinking.trim().is_empty() {
+        println!(
+            "[GEMINI] WARNING: Model returned thinking without a final answer."
+        );
+    }
+
+    println!("===================================\n");
+
+    Ok(GeminiTurn {
+        parts,
+        text,
+        thinking,
+    })
 }
 
 fn process_sse_line(
     line: &[u8],
     parts: &mut Vec<Value>,
     text: &mut String,
+    thinking: &mut String,
     app_handle: &AppHandle,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+
     let line = String::from_utf8_lossy(line);
 
     let Some(data) = line.strip_prefix("data:") else {
@@ -149,18 +186,41 @@ fn process_sse_line(
 
     let parsed: Value = serde_json::from_str(data)?;
 
-    let Some(event_parts) = parsed["candidates"][0]["content"]["parts"].as_array() else {
+    let Some(event_parts) =
+        parsed["candidates"][0]["content"]["parts"].as_array()
+    else {
         return Ok(());
     };
 
     for part in event_parts {
         parts.push(part.clone());
 
-        if let Some(generated_text) = part["text"].as_str() {
-            text.push_str(generated_text);
 
-            let _ = app_handle.emit("agent-token", generated_text.to_string());
+        if let Some(generated_text) = part["text"].as_str() {
+
+            if part["thought"].as_bool() == Some(true) {
+
+                thinking.push_str(generated_text);
+
+            } else if !generated_text.is_empty() {
+
+                text.push_str(generated_text);
+
+                let _ = app_handle.emit(
+                    "agent-token",
+                    generated_text.to_string()
+                );
+            }
         }
+
+        // if let Some(signature) =
+        //     part["thoughtSignature"].as_str()
+        // {
+        //     println!(
+        //         "[GEMINI] Thought signature received: {} chars",
+        //         signature.len()
+        //     );
+        // }
     }
 
     Ok(())
