@@ -1,7 +1,7 @@
+use crate::mcp::types::McpTool;
 use futures_util::StreamExt;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
-use crate::mcp::types::McpTool;
 
 pub struct OllamaTurn {
     pub message: Value,
@@ -38,11 +38,7 @@ pub async fn generate(
     system_prompt: &str,
     app_handle: &AppHandle,
 ) -> Result<OllamaTurn, Box<dyn std::error::Error + Send + Sync>> {
-
-    let url = format!(
-        "{}/api/chat",
-        base_url.trim_end_matches('/')
-    );
+    let url = format!("{}/api/chat", base_url.trim_end_matches('/'));
 
     // Build conversation.
     let mut ollama_messages = Vec::new();
@@ -55,7 +51,6 @@ pub async fn generate(
     }
 
     ollama_messages.extend(messages.iter().cloned());
-
 
     let response = client
         .post(&url)
@@ -77,9 +72,7 @@ pub async fn generate(
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
 
-        return Err(
-            format!("Ollama HTTP {status}: {body}").into()
-        );
+        return Err(format!("Ollama HTTP {status}: {body}").into());
     }
 
     // Stream state.
@@ -101,17 +94,14 @@ pub async fn generate(
 
     // Read stream.
     while let Some(chunk_result) = stream.next().await {
-          let chunk = chunk_result.map_err(|e| {
+        let chunk = chunk_result.map_err(|e| {
             eprintln!("[OLLAMA] STREAM ERROR: {:#?}", e);
             e
         })?;
         buffer.extend_from_slice(&chunk);
 
-        while let Some(position) =
-            buffer.iter().position(|b| *b == b'\n')
-        {
-            let mut line: Vec<u8> =
-                buffer.drain(..=position).collect();
+        while let Some(position) = buffer.iter().position(|b| *b == b'\n') {
+            let mut line: Vec<u8> = buffer.drain(..=position).collect();
 
             line.pop();
 
@@ -123,7 +113,7 @@ pub async fn generate(
                 continue;
             }
 
-             process_ollama_line(
+            process_ollama_line(
                 &line,
                 &mut text,
                 &mut thinking,
@@ -150,8 +140,7 @@ pub async fn generate(
         )?;
     }
 
-
-   // Ensure final message contains accumulated content.
+    // Ensure final message contains accumulated content.
     final_message["role"] = json!("assistant");
     final_message["content"] = json!(text);
     final_message["thinking"] = json!(thinking);
@@ -180,7 +169,6 @@ fn process_ollama_line(
     final_message: &mut Value,
     app_handle: &AppHandle,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-
     let parsed: Value = serde_json::from_slice(line)?;
 
     let message = &parsed["message"];
@@ -194,10 +182,7 @@ fn process_ollama_line(
         if !content.is_empty() {
             text.push_str(content);
 
-            let _ = app_handle.emit(
-                "agent-token",
-                content.to_string()
-            );
+            let _ = app_handle.emit("agent-token", content.to_string());
         }
     }
 

@@ -1,10 +1,11 @@
 use serde_json::{json, Value};
-use tauri::{AppHandle};
+use tauri::AppHandle;
 
-
-use crate::{mcp::manager, providers::{gemini, ollama}};
+use crate::{
+    mcp::manager,
+    providers::{gemini, ollama},
+};
 const SYSTEM_PROMPT: &str = include_str!("system_prompt.md");
-
 
 pub async fn run(
     mut contents: Vec<Value>,
@@ -13,7 +14,6 @@ pub async fn run(
     provider: String,
     app_handle: &AppHandle,
 ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
-
     const MAX_ITERATIONS: usize = 8;
 
     let provider = provider.trim().to_lowercase();
@@ -39,9 +39,7 @@ pub async fn run(
         "ollama" => ollama::convert_tools(&mcp_tools),
 
         _ => {
-            return Err(
-                format!("Unsupported AI provider: {}", provider).into()
-            );
+            return Err(format!("Unsupported AI provider: {}", provider).into());
         }
     };
 
@@ -54,18 +52,15 @@ pub async fn run(
 
     // 5. Agent execution loop.
     for iteration in 0..MAX_ITERATIONS {
-
         println!("Agent iteration: {}", iteration + 1);
 
         // Normalized tool calls:
         // (tool name, arguments)
         let (response_text, tool_calls) = match provider.as_str() {
-
             // ==========================================
             // GEMINI
             // ==========================================
             "google" | "gemini" => {
-
                 let response = gemini::generate(
                     &client,
                     api_key,
@@ -83,15 +78,9 @@ pub async fn run(
                     .filter_map(|part| {
                         let call = part.get("functionCall")?;
 
-                        let name = call
-                            .get("name")?
-                            .as_str()?
-                            .to_string();
+                        let name = call.get("name")?.as_str()?.to_string();
 
-                        let args = call
-                            .get("args")
-                            .cloned()
-                            .unwrap_or_else(|| json!({}));
+                        let args = call.get("args").cloned().unwrap_or_else(|| json!({}));
 
                         Some((name, args))
                     })
@@ -112,7 +101,6 @@ pub async fn run(
             // OLLAMA
             // ==========================================
             "ollama" => {
-
                 let response = ollama::generate(
                     &client,
                     "http://localhost:11434",
@@ -130,13 +118,9 @@ pub async fn run(
                     .tool_calls
                     .iter()
                     .filter_map(|call| {
-
                         let function = call.get("function")?;
 
-                        let name = function
-                            .get("name")?
-                            .as_str()?
-                            .to_string();
+                        let name = function.get("name")?.as_str()?.to_string();
 
                         let args = function
                             .get("arguments")
@@ -161,40 +145,23 @@ pub async fn run(
 
         // 6. No tool calls: return final response.
         if tool_calls.is_empty() {
-
             if response_text.trim().is_empty() {
-                return Err(
-                    format!(
-                        "{} returned an empty response",
-                        provider
-                    ).into()
-                );
+                return Err(format!("{} returned an empty response", provider).into());
             }
 
             return Ok(response_text);
         }
 
-        println!(
-            "Model requested {} tool call(s)",
-            tool_calls.len()
-        );
+        println!("Model requested {} tool call(s)", tool_calls.len());
 
         // 7. Execute MCP tools.
         for (name, args) in tool_calls {
-
             println!("Executing MCP tool: {}", name);
             println!("Arguments: {}", args);
 
             // Find the MCP server responsible for this tool.
-            let result = match mcp_tools
-                .iter()
-                .find(|tool| tool.name == name)
-            {
-                Some(tool) => {
-                    mcp_manager
-                        .execute_tool(&tool.server, &name, args)
-                        .await
-                }
+            let result = match mcp_tools.iter().find(|tool| tool.name == name) {
+                Some(tool) => mcp_manager.execute_tool(&tool.server, &name, args).await,
 
                 None => Err(std::io::Error::new(
                     std::io::ErrorKind::NotFound,
@@ -205,7 +172,6 @@ pub async fn run(
 
             // 8. Normalize MCP result.
             let response_body = match result {
-
                 Ok(value) => match value {
                     Value::Object(_) => value,
 
@@ -215,10 +181,7 @@ pub async fn run(
                 },
 
                 Err(error) => {
-                    eprintln!(
-                        "MCP tool execution failed: {}",
-                        error
-                    );
+                    eprintln!("MCP tool execution failed: {}", error);
 
                     json!({
                         "error": error.to_string()
@@ -230,10 +193,8 @@ pub async fn run(
 
             // 9. Send tool results to the selected provider.
             match provider.as_str() {
-
                 // Gemini tool response.
                 "google" | "gemini" => {
-
                     contents.push(json!({
                         "role": "user",
                         "parts": [
@@ -249,7 +210,6 @@ pub async fn run(
 
                 // Ollama tool response.
                 "ollama" => {
-
                     ollama_messages.push(json!({
                         "role": "tool",
                         "content": response_body.to_string()
@@ -261,11 +221,8 @@ pub async fn run(
         }
     }
 
-    Err(
-        "Agent exceeded maximum tool-call iterations".into()
-    )
+    Err("Agent exceeded maximum tool-call iterations".into())
 }
-
 
 /// Convert Gemini-style conversation history into Ollama messages.
 ///
@@ -276,52 +233,33 @@ pub async fn run(
 /// - Function responses
 ///
 /// Maintains the original conversation order.
-fn convert_contents_to_ollama(
-    contents: &[Value],
-) -> Vec<Value> {
-
+fn convert_contents_to_ollama(contents: &[Value]) -> Vec<Value> {
     let mut messages = Vec::new();
 
     for content in contents {
+        let role = content.get("role").and_then(Value::as_str);
 
-        let role = content
-            .get("role")
-            .and_then(Value::as_str);
-
-        let parts = match content
-            .get("parts")
-            .and_then(Value::as_array)
-        {
+        let parts = match content.get("parts").and_then(Value::as_array) {
             Some(parts) => parts,
             None => continue,
         };
 
         match role {
-
             // ======================================
             // USER MESSAGES
             // ======================================
             Some("user") => {
-
                 let mut user_text = String::new();
 
                 for part in parts {
-
                     // Normal user text.
-                    if let Some(text) =
-                        part.get("text").and_then(Value::as_str)
-                    {
+                    if let Some(text) = part.get("text").and_then(Value::as_str) {
                         user_text.push_str(text);
                     }
 
                     // Previous Gemini function responses.
-                    if let Some(response) =
-                        part.get("function_response")
-                    {
-                        let result = response
-                            .get("response")
-                            .cloned()
-                            .unwrap_or(Value::Null);
+                    if let Some(response) = part.get("function_response") {
+                        let result = response.get("response").cloned().unwrap_or(Value::Null);
 
                         messages.push(json!({
                             "role": "tool",
@@ -342,32 +280,20 @@ fn convert_contents_to_ollama(
             // ASSISTANT / MODEL MESSAGES
             // ======================================
             Some("model") => {
-
                 let mut assistant_text = String::new();
                 let mut tool_calls = Vec::new();
 
                 for part in parts {
-
                     // Assistant text.
-                    if let Some(text) =
-                        part.get("text").and_then(Value::as_str)
-                    {
+                    if let Some(text) = part.get("text").and_then(Value::as_str) {
                         assistant_text.push_str(text);
                     }
 
                     // Previous Gemini function calls.
-                    if let Some(call) =
-                        part.get("functionCall")
-                    {
-                        let name = call
-                            .get("name")
-                            .cloned()
-                            .unwrap_or(Value::Null);
+                    if let Some(call) = part.get("functionCall") {
+                        let name = call.get("name").cloned().unwrap_or(Value::Null);
 
-                        let arguments = call
-                            .get("args")
-                            .cloned()
-                            .unwrap_or_else(|| json!({}));
+                        let arguments = call.get("args").cloned().unwrap_or_else(|| json!({}));
 
                         tool_calls.push(json!({
                             "type": "function",
@@ -379,9 +305,7 @@ fn convert_contents_to_ollama(
                     }
                 }
 
-                if !assistant_text.is_empty()
-                    || !tool_calls.is_empty()
-                {
+                if !assistant_text.is_empty() || !tool_calls.is_empty() {
                     let mut message = json!({
                         "role": "assistant",
                         "content": assistant_text

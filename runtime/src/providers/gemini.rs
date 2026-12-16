@@ -63,7 +63,6 @@ pub async fn generate(
     system_prompt: &str,
     app_handle: &AppHandle,
 ) -> Result<GeminiTurn, Box<dyn std::error::Error + Send + Sync>> {
-
     let url = format!(
         "https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse"
     );
@@ -92,7 +91,6 @@ pub async fn generate(
         .send()
         .await?;
 
-
     if !response.status().is_success() {
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
@@ -114,11 +112,8 @@ pub async fn generate(
 
         buffer.extend_from_slice(&chunk);
 
-        while let Some(position) =
-            buffer.iter().position(|b| *b == b'\n')
-        {
-            let mut line: Vec<u8> =
-                buffer.drain(..=position).collect();
+        while let Some(position) = buffer.iter().position(|b| *b == b'\n') {
+            let mut line: Vec<u8> = buffer.drain(..=position).collect();
 
             line.pop();
 
@@ -126,33 +121,18 @@ pub async fn generate(
                 line.pop();
             }
 
-            process_sse_line(
-                &line,
-                &mut parts,
-                &mut text,
-                &mut thinking,
-                app_handle,
-            )?;
+            process_sse_line(&line, &mut parts, &mut text, &mut thinking, app_handle)?;
         }
     }
 
     // Process final line without newline.
     if !buffer.is_empty() {
-        process_sse_line(
-            &buffer,
-            &mut parts,
-            &mut text,
-            &mut thinking,
-            app_handle,
-        )?;
+        process_sse_line(&buffer, &mut parts, &mut text, &mut thinking, app_handle)?;
     }
-
 
     // Handle thinking-only responses.
     if text.trim().is_empty() && !thinking.trim().is_empty() {
-        println!(
-            "[GEMINI] WARNING: Model returned thinking without a final answer."
-        );
+        println!("[GEMINI] WARNING: Model returned thinking without a final answer.");
     }
 
     println!("===================================\n");
@@ -171,7 +151,6 @@ fn process_sse_line(
     thinking: &mut String,
     app_handle: &AppHandle,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-
     let line = String::from_utf8_lossy(line);
 
     let Some(data) = line.strip_prefix("data:") else {
@@ -186,30 +165,20 @@ fn process_sse_line(
 
     let parsed: Value = serde_json::from_str(data)?;
 
-    let Some(event_parts) =
-        parsed["candidates"][0]["content"]["parts"].as_array()
-    else {
+    let Some(event_parts) = parsed["candidates"][0]["content"]["parts"].as_array() else {
         return Ok(());
     };
 
     for part in event_parts {
         parts.push(part.clone());
 
-
         if let Some(generated_text) = part["text"].as_str() {
-
             if part["thought"].as_bool() == Some(true) {
-
                 thinking.push_str(generated_text);
-
             } else if !generated_text.is_empty() {
-
                 text.push_str(generated_text);
 
-                let _ = app_handle.emit(
-                    "agent-token",
-                    generated_text.to_string()
-                );
+                let _ = app_handle.emit("agent-token", generated_text.to_string());
             }
         }
 

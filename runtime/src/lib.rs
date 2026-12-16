@@ -272,7 +272,6 @@ pub fn delete_logs_before(app_handle: &AppHandle, cutoff_timestamp: i64) -> Resu
         .map_err(|e| format!("Could not delete conversation: {e}"))
 }
 
-
 fn open_conversation_db(app_handle: &AppHandle) -> Result<rusqlite::Connection, String> {
     let mut storage_path = app_handle
         .path()
@@ -451,7 +450,6 @@ pub async fn handle_agent_request(
         }
     }
 
-
     let mut contents: Vec<Value> = history
         .into_iter()
         .map(|message| {
@@ -477,7 +475,6 @@ pub async fn handle_agent_request(
         })
         .collect();
 
-
     let mut user_prompt = prompt.to_string();
 
     if !attachments.is_empty() {
@@ -500,28 +497,33 @@ pub async fn handle_agent_request(
 
     let provider = store
         .get("AGENT_PROVIDER")
-        .and_then(|v| v.get("value").and_then(|val| val.as_str()).map(str::to_owned))
+        .and_then(|v| {
+            v.get("value")
+                .and_then(|val| val.as_str())
+                .map(str::to_owned)
+        })
         .map(|s| s.trim().to_owned()) // or filter before to_owned if you want original whitespace
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "google".to_string());
 
-    let answer = match crate::agent::r#loop::run(contents, &api_key, &model, provider,app_handle).await {
-        Ok(answer) => answer,
+    let answer =
+        match crate::agent::r#loop::run(contents, &api_key, &model, provider, app_handle).await {
+            Ok(answer) => answer,
 
-        Err(error) => {
-            eprintln!("Agent execution failed: {error}");
-            let _ = save_log(
-                &app_handle,
-                "Error".to_string(),
-                "Agent send message failed".to_string(),
-                error.to_string(),
-            );
-            return emit_error(
-                app_handle,
-                "Agent execution failed. Check application logs.",
-            );
-        }
-    };
+            Err(error) => {
+                eprintln!("Agent execution failed: {error}");
+                let _ = save_log(
+                    &app_handle,
+                    "Error".to_string(),
+                    "Agent send message failed".to_string(),
+                    error.to_string(),
+                );
+                return emit_error(
+                    app_handle,
+                    "Agent execution failed. Check application logs.",
+                );
+            }
+        };
 
     if answer.trim().is_empty() {
         eprintln!("ProviderAgent returned no generated text.");
