@@ -29,7 +29,8 @@ pub async fn run(
 
     // 2. Create HTTP client.
     let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(120))
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .timeout(std::time::Duration::from_secs(600))
         .build()?;
 
     // 3. Prepare provider-specific tool declarations.
