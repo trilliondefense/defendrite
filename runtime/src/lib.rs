@@ -498,7 +498,12 @@ pub async fn handle_agent_request(
         ]
     }));
 
-    let answer = match crate::agent::r#loop::run(contents, &api_key, &model, app_handle).await {
+    let provider = store
+        .get("AGENT_PROVIDER")
+        .and_then(|v| v.as_str().map(str::to_lowercase))
+        .unwrap_or_else(|| "google".to_string());
+
+    let answer = match crate::agent::r#loop::run(contents, &api_key, &model, provider,app_handle).await {
         Ok(answer) => answer,
 
         Err(error) => {
