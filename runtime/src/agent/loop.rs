@@ -2,7 +2,7 @@ use serde_json::{json, Value};
 use tauri::AppHandle;
 
 use crate::{
-    agent::{compaction::build_summary_prompt, context::{ContextConfig, ContextManager}}, mcp::manager, providers::{gemini, ollama},
+    agent::{compaction::build_summary_prompt, context::{AgentResult, ContextConfig, ContextManager}}, mcp::manager, providers::{gemini, ollama},
 };
 const SYSTEM_PROMPT: &str = include_str!("system_prompt.md");
 
@@ -11,8 +11,10 @@ pub async fn run(
     api_key: &str,
     model: &str,
     provider: String,
+    initial_summary: String,
+    summarized_messages: usize,
     app_handle: &AppHandle,
-) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<AgentResult, Box<dyn std::error::Error + Send + Sync>> {
     const MAX_ITERATIONS: usize = 8;
 
     let provider = provider.trim().to_lowercase();
@@ -55,10 +57,12 @@ pub async fn run(
         //     "Context window: {} tokens",
         //     model_info.context_window
         // );
-    let mut context = ContextManager::new(
-    ContextConfig::default()
+        
+    let mut context = ContextManager::with_summary(
+        ContextConfig::default(),
+        initial_summary,
+        summarized_messages,
     );
-
     println!(
         "Context window: {} tokens",
         context.config().max_tokens
@@ -388,7 +392,11 @@ pub async fn run(
                 );
             }
 
-            return Ok(response_text);
+            return Ok(AgentResult {
+    answer: response_text,
+    context_summary: context.summary().content.clone(),
+    summarized_messages: context.summary().summarized_messages,
+});
         }
 
         println!(

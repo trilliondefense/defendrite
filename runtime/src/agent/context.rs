@@ -92,7 +92,12 @@ impl ContextConfig {
             as usize
     }
 }
-
+#[derive(Debug, Clone)]
+pub struct AgentResult {
+    pub answer: String,
+    pub context_summary: String,
+    pub summarized_messages: usize,
+}
 pub struct ContextManager {
     config: ContextConfig,
     summary: ConversationSummary,
@@ -125,6 +130,19 @@ impl ContextManager {
 
     pub fn has_summary(&self) -> bool {
         !self.summary.content.trim().is_empty()
+    }
+    pub fn with_summary(
+            config: ContextConfig,
+            summary: String,
+            summarized_messages: usize,
+    ) -> Self {
+        Self {
+            config,
+            summary: ConversationSummary {
+                content: summary,
+                summarized_messages,
+            },
+        }
     }
 
     /// Build the effective system prompt.
