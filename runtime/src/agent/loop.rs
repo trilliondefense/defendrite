@@ -2,7 +2,7 @@ use serde_json::{json, Value};
 use tauri::AppHandle;
 
 use crate::{
-    agent::{compaction::build_summary_prompt, context::{ContextConfig, ContextManager}, models::get_model_info}, mcp::manager, providers::{gemini, ollama},
+    agent::{compaction::build_summary_prompt, context::{ContextConfig, ContextManager}}, mcp::manager, providers::{gemini, ollama},
 };
 const SYSTEM_PROMPT: &str = include_str!("system_prompt.md");
 
@@ -45,15 +45,23 @@ pub async fn run(
     };
 
     // 4. Initialize context manager.
-    let model_info = get_model_info(&provider, model);
+    // let model_info = get_model_info(&provider, model);
 
-    let context_config = ContextConfig::from_model(&model_info);
+    // let context_config = ContextConfig::from_model(&model_info);
 
-    let mut context = ContextManager::new(context_config);
+    // let mut context = ContextManager::new(context_config);
+    
+        // println!(
+        //     "Context window: {} tokens",
+        //     model_info.context_window
+        // );
+    let mut context = ContextManager::new(
+    ContextConfig::default()
+    );
 
     println!(
         "Context window: {} tokens",
-        model_info.context_window
+        context.config().max_tokens
     );
 
     // 5. Convert conversation history for Ollama.
@@ -94,7 +102,7 @@ pub async fn run(
         println!(
             "Estimated context usage: {} / {} tokens",
             estimated_tokens,
-            model_info.context_window
+            context.config().max_tokens
         );
 
         // Compact older history when necessary.

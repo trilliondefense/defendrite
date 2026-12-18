@@ -16,6 +16,16 @@ pub struct ConversationSummary {
     pub content: String,
     pub summarized_messages: usize,
 }
+use super::data::{
+    CONTEXT_WINDOW,
+    CONTEXT_COMPACTION_THRESHOLD,
+    CONTEXT_TARGET_USAGE,
+    CONTEXT_RESERVED_TOKENS,
+    CONTEXT_SAFETY_MARGIN,
+    CONTEXT_SUMMARY_MAX_TOKENS,
+    CONTEXT_KEEP_RECENT_MESSAGES,
+};
+
 
 #[derive(Debug, Clone)]
 pub struct ContextConfig {
@@ -44,13 +54,13 @@ pub struct ContextConfig {
 impl Default for ContextConfig {
     fn default() -> Self {
         Self {
-            max_tokens: 32_000,
-            compaction_threshold: 0.80,
-            target_usage: 0.65,
-            reserved_tokens: 4_000,
-            safety_margin: 1_000,
-            summary_max_tokens: 1_000,
-            keep_recent_messages: 6,
+            max_tokens: CONTEXT_WINDOW,
+            compaction_threshold: CONTEXT_COMPACTION_THRESHOLD,
+            target_usage: CONTEXT_TARGET_USAGE,
+            reserved_tokens: CONTEXT_RESERVED_TOKENS,
+            safety_margin: CONTEXT_SAFETY_MARGIN,
+            summary_max_tokens: CONTEXT_SUMMARY_MAX_TOKENS,
+            keep_recent_messages: CONTEXT_KEEP_RECENT_MESSAGES,
         }
     }
 }
