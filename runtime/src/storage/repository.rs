@@ -261,6 +261,25 @@ pub fn save_context_summary(
 
     Ok(())
 }
+pub fn get_context_summary(
+    conn: &Connection,
+    conversation_id: &str,
+) -> rusqlite::Result<(String, usize)> {
+    conn.query_row(
+        "
+        SELECT context_summary, summarized_messages
+        FROM conversations
+        WHERE id = ?1
+        ",
+        params![conversation_id],
+        |row| {
+            Ok((
+                row.get(0)?,
+                row.get::<_, i64>(1)? as usize,
+            ))
+        },
+    )
+}
 pub fn list_logs(conn: &Connection) -> rusqlite::Result<Vec<Log>> {
     let mut stmt = conn.prepare(
         "
