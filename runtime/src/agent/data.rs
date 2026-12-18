@@ -1,7 +1,7 @@
 /// Shared context configuration for all providers and models.
 
 /// Maximum context window allocated to the agent.
-pub const CONTEXT_WINDOW: usize = 32_000;
+pub const CONTEXT_WINDOW: usize = 15_000;
 
 /// Start compaction when context usage reaches 80%.
 pub const CONTEXT_COMPACTION_THRESHOLD: f32 = 0.80;
