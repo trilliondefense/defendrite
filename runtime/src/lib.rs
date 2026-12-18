@@ -505,10 +505,24 @@ pub async fn handle_agent_request(
         .map(|s| s.trim().to_owned()) // or filter before to_owned if you want original whitespace
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "google".to_string());
+    let (context_summary, summarized_messages) =
+        match storage::get_context_summary(&db, conversation_id) {
+            Ok(summary) => summary,
 
-    let answer =
-        match crate::agent::r#loop::run(contents, &api_key, &model, provider, app_handle).await {
-            Ok(answer) => answer,
+            Err(error) => {
+                eprintln!("Failed to load context summary: {error}");
+
+                return emit_error(
+                    app_handle,
+                    "Could not load conversation context.",
+                );
+            }
+        };
+
+    let result =
+        match crate::agent::r#loop::run(contents, &api_key, &model, provider, 
+    context_summary,summarized_messages,app_handle).await {
+            Ok(result) => result,
 
             Err(error) => {
                 eprintln!("Agent execution failed: {error}");
@@ -524,6 +538,9 @@ pub async fn handle_agent_request(
                 );
             }
         };
+    let answer = result.answer;
+    let updated_summary = result.context_summary;
+    let summarized_messages = result.summarized_messages;
 
     if answer.trim().is_empty() {
         eprintln!("ProviderAgent returned no generated text.");
@@ -537,6 +554,19 @@ pub async fn handle_agent_request(
         eprintln!("Failed to save conversation exchange: {error}");
 
         return emit_error(app_handle, "Could not save conversation history.");
+    }
+    if let Err(error) = storage::save_context_summary(
+        &db,
+        conversation_id,
+        &updated_summary,
+        summarized_messages,
+    ) {
+        eprintln!("Failed to save context summary: {error}");
+
+        return emit_error(
+            app_handle,
+            "Could not save conversation context.",
+        );
     }
 
     answer

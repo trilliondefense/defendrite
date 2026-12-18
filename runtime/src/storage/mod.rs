@@ -13,5 +13,7 @@ pub use repository::{
     load_history,
     open_db,
     save_exchange,
+    save_context_summary,
+    get_context_summary,
     save_log,
 };

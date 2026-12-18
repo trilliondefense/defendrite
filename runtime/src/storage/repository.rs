@@ -27,6 +27,8 @@ pub fn open_db(path: &Path, key: &str) -> rusqlite::Result<Connection> {
             id TEXT PRIMARY KEY,
             title TEXT NOT NULL,
             chat_number INTEGER NOT NULL UNIQUE,
+            context_summary TEXT NOT NULL DEFAULT '',
+            summarized_messages INTEGER NOT NULL DEFAULT 0,
             created_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL
         );
@@ -233,6 +235,50 @@ pub fn save_log(conn: &mut Connection, log: &Log) -> rusqlite::Result<()> {
     )?;
 
     Ok(())
+}
+pub fn save_context_summary(
+    conn: &Connection,
+    conversation_id: &str,
+    summary: &str,
+    summarized_messages: usize,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "
+        UPDATE conversations
+        SET
+            context_summary = ?1,
+            summarized_messages = ?2,
+            updated_at = ?3
+        WHERE id = ?4
+        ",
+        params![
+            summary,
+            summarized_messages as i64,
+            current_timestamp(),
+            conversation_id
+        ],
+    )?;
+
+    Ok(())
+}
+pub fn get_context_summary(
+    conn: &Connection,
+    conversation_id: &str,
+) -> rusqlite::Result<(String, usize)> {
+    conn.query_row(
+        "
+        SELECT context_summary, summarized_messages
+        FROM conversations
+        WHERE id = ?1
+        ",
+        params![conversation_id],
+        |row| {
+            Ok((
+                row.get(0)?,
+                row.get::<_, i64>(1)? as usize,
+            ))
+        },
+    )
 }
 pub fn list_logs(conn: &Connection) -> rusqlite::Result<Vec<Log>> {
     let mut stmt = conn.prepare(
