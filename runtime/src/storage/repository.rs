@@ -211,6 +211,70 @@ conn.execute_batch(
         ON agent_steps(status);
     ",
 )?;
+conn.execute_batch(
+    "
+    CREATE TABLE IF NOT EXISTS pending_tool_calls (
+        id TEXT PRIMARY KEY,
+
+        run_id TEXT NOT NULL,
+        step_id TEXT NOT NULL,
+
+        tool_name TEXT NOT NULL,
+        server_name TEXT NOT NULL,
+
+        arguments TEXT NOT NULL,
+
+        status TEXT NOT NULL DEFAULT 'pending'
+            CHECK (
+                status IN (
+                    'pending',
+                    'running',
+                    'completed',
+                    'failed',
+                    'unknown',
+                    'skipped'
+                )
+            ),
+
+        retry_safety TEXT NOT NULL DEFAULT 'requires_confirmation'
+            CHECK (
+                retry_safety IN (
+                    'safe',
+                    'requires_confirmation',
+                    'unsafe'
+                )
+            ),
+
+        result TEXT,
+        error TEXT,
+
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+
+        started_at INTEGER,
+        completed_at INTEGER,
+
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+
+        FOREIGN KEY (run_id)
+            REFERENCES agent_runs(id)
+            ON DELETE CASCADE,
+
+        FOREIGN KEY (step_id)
+            REFERENCES agent_steps(id)
+            ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_tool_calls_run
+        ON pending_tool_calls(run_id);
+
+    CREATE INDEX IF NOT EXISTS idx_tool_calls_status
+        ON pending_tool_calls(status);
+
+    CREATE INDEX IF NOT EXISTS idx_tool_calls_step
+        ON pending_tool_calls(step_id);
+    ",
+)?;
 
     conn.execute_batch(
         "
