@@ -155,3 +155,22 @@ pub struct PendingToolCall {
     pub created_at: i64,
     pub updated_at: i64,
 }
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ToolCacheEntry {
+    pub cache_key: String,
+    pub server_name: String,
+    pub tool_name: String,
+    pub canonical_args: String,
+    pub args_hash: String,
+    pub input_fingerprint: String,
+    pub tool_version: Option<String>,
+    pub processor_version: Option<String>,
+    pub output: Option<String>,
+    pub output_blob_path: Option<String>,
+    pub output_hash: Option<String>,
+    pub created_at: i64,
+    pub last_accessed_at: i64,
+    pub expires_at: Option<i64>,
+    pub size_bytes: i64,
+}

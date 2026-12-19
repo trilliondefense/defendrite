@@ -12,7 +12,19 @@ use crate::{
     providers::{gemini, ollama},
 };
 const SYSTEM_PROMPT: &str = include_str!("system_prompt.md");
+use sha2::{Digest, Sha256};
 
+fn cache_hash(value: &str) -> String {
+    format!("{:x}", Sha256::digest(value.as_bytes()))
+}
+
+fn is_cacheable_tool(server: &str, tool: &str) -> bool {
+    // Explicit allowlist. Add only deterministic, read-only tools.
+    matches!(
+        (server, tool),
+        ("filesystem", "read_file")
+    )
+}
 pub async fn run(
     mut contents: Vec<Value>,
     api_key: &str,
@@ -142,20 +154,20 @@ pub async fn run(
                             "text": summary_prompt
                         }]
                     })];
+                    let normalized_contents = normalize_gemini_history(&summary_contents);
 
                     let response = gemini::generate(
                         &client,
                         api_key,
                         model,
-                        &summary_contents,
+                        &normalized_contents,
                         &gemini::convert_tools(&[]),
                         "You are a conversation summarization engine. \
-                         Return only the requested summary. \
-                         Do not call tools.",
+                        Return only the requested summary. \
+                        Do not call tools.",
                         app_handle,
                     )
                     .await?;
-
                     if response
                         .parts
                         .iter()
@@ -290,18 +302,21 @@ pub async fn run(
         }
 
         // 10. Generate model response.
+        let normalized_contents = normalize_gemini_history(&contents);
+
         let generation_result = match provider.as_str() {
             "google" | "gemini" => gemini::generate(
                 &client,
                 api_key,
                 model,
-                &contents,
+                &normalized_contents,
                 &provider_tools,
                 &effective_system_prompt,
                 app_handle,
             )
             .await
             .map(|response| {
+                // Keep your existing response handling here.
                 let calls = response
                     .parts
                     .iter()
@@ -536,8 +551,7 @@ pub async fn run(
             let attempt_id = uuid::Uuid::new_v4().to_string();
 
             let tool_step_id;
-
-            // 14. Persist pending tool call BEFORE execution.
+            // 14. Persist pending tool call.
             {
                 let mut db = open_conversation_db(app_handle)?;
 
@@ -566,66 +580,146 @@ pub async fn run(
                     None,
                 )?;
 
-                storage::create_tool_call_attempt(
-                    &db,
-                    &attempt_id,
-                    &tool_call_id,
-                    1,
-                    &serde_json::to_string(&args)?,
-                )?;
-
                 storage::update_run_status(&db, run_id, "waiting_for_tool", None)?;
             }
 
-            // 15. Execute MCP tool.
-            let tool_result = mcp_manager
-                .execute_tool(&server_name, &name, args.clone())
-                .await;
+            // 15. Check cache before executing MCP tool.
 
-            let (response_body, tool_status, attempt_status, error_text) = match tool_result {
-                Ok(value) => {
-                    let body = match value {
-                        Value::Object(_) => value,
+            let canonical_args = serde_json::to_string(&args)?;
+            let args_hash = cache_hash(&canonical_args);
 
-                        other => json!({
-                            "content": other
-                        }),
-                    };
+            // For tools without external inputs, arguments form the fingerprint.
+            // Tools depending on external state need a real input fingerprint.
+            let input_fingerprint = args_hash.clone();
 
-                    (body, "completed", "completed", None)
-                }
+            let cache_allowed = is_cacheable_tool(&server_name, &name);
 
-                Err(error) => {
-                    let error_message = error.to_string();
+            let cached_result = if cache_allowed {
+                let db = open_conversation_db(app_handle)?;
 
-                    eprintln!("MCP tool execution failed: {}", error_message);
-
-                    (
-                        json!({
-                            "error": error_message
-                        }),
-                        "failed",
-                        "failed",
-                        Some(error_message),
-                    )
-                }
+                storage::get_tool_cache(
+                    &db,
+                    &server_name,
+                    &name,
+                    &canonical_args,
+                    &input_fingerprint,
+                )?
+            } else {
+                None
             };
+
+            let mut attempt_id: Option<String> = None;
+
+            let (response_body, tool_status, attempt_status, error_text) =
+                if let Some(cached) = cached_result {
+                    println!("Tool cache HIT: {}", name);
+
+                    match cached.output {
+                        Some(output) => {
+                            let body: Value = serde_json::from_str(&output)?;
+
+                            (body, "completed", "completed", None)
+                        }
+
+                        None => {
+                            return Err("Cached output is unavailable".into());
+                        }
+                    }
+                } else {
+                    println!("Tool cache MISS: {}", name);
+
+                    let new_attempt_id = uuid::Uuid::new_v4().to_string();
+
+                    {
+                        let db = open_conversation_db(app_handle)?;
+
+                        storage::create_tool_call_attempt(
+                            &db,
+                            &new_attempt_id,
+                            &tool_call_id,
+                            1,
+                            &canonical_args,
+                        )?;
+                    }
+
+                    attempt_id = Some(new_attempt_id);
+
+                    let tool_result = mcp_manager
+                        .execute_tool(&server_name, &name, args.clone())
+                        .await;
+
+                    match tool_result {
+                        Ok(value) => {
+                            let body = match value {
+                                Value::Object(_) => value,
+                                other => json!({ "content": other }),
+                            };
+
+                            // Save successful cacheable results.
+                            if cache_allowed {
+                                let now = storage::current_timestamp();
+                                let output = body.to_string();
+                                let size_bytes = output.len() as i64;
+
+                                let entry = storage::ToolCacheEntry {
+                                    cache_key: uuid::Uuid::new_v4().to_string(),
+                                    server_name: server_name.clone(),
+                                    tool_name: name.clone(),
+                                    canonical_args: canonical_args.clone(),
+                                    args_hash: args_hash.clone(),
+                                    input_fingerprint: input_fingerprint.clone(),
+                                    tool_version: None,
+                                    processor_version: None,
+                                    output: Some(output),
+                                    output_blob_path: None,
+                                    output_hash: None,
+                                    created_at: now,
+                                    last_accessed_at: now,
+                                    expires_at: Some(now + 3600),
+                                    size_bytes: size_bytes,
+                                };
+
+                                let db = open_conversation_db(app_handle)?;
+
+                                storage::save_tool_cache(&db, &entry)?;
+                            }
+
+                            (body, "completed", "completed", None)
+                        }
+
+                        Err(error) => {
+                            let message = error.to_string();
+
+                            eprintln!("MCP tool execution failed: {}", message);
+
+                            (
+                                json!({ "error": message }),
+                                "failed",
+                                "failed",
+                                Some(message),
+                            )
+                        }
+                    }
+                };
 
             println!("MCP tool result: {}", response_body);
 
             // 16. Persist tool result immediately.
             {
-                let mut db = open_conversation_db(app_handle)?;
+                let db = open_conversation_db(app_handle)?;
 
                 let result_json = response_body.to_string();
 
-                storage::finish_tool_call_attempt(
-                    &db,
-                    &attempt_id,
-                    attempt_status,
-                    Some(&result_json),
-                    error_text.as_deref(),
-                )?;
+                // Only actual executions have attempts.
+                if let Some(attempt_id) = &attempt_id {
+                    storage::finish_tool_call_attempt(
+                        &db,
+                        attempt_id,
+                        attempt_status,
+                        Some(&result_json),
+                        error_text.as_deref(),
+                    )?;
+                }
 
                 storage::update_pending_tool_call(
                     &db,
@@ -658,7 +752,6 @@ pub async fn run(
 
                 storage::update_run_status(&db, run_id, "running", None)?;
             }
-
             // 17. Append tool result to provider history.
             match provider.as_str() {
                 "google" | "gemini" => {
@@ -712,7 +805,86 @@ pub async fn run(
 
     Err("Agent exceeded maximum tool-call iterations".into())
 }
+fn normalize_gemini_history(contents: &[Value]) -> Vec<Value> {
+    let mut normalized = Vec::new();
 
+    for message in contents {
+        let Some(role) = message.get("role").and_then(Value::as_str) else {
+            continue;
+        };
+
+        match role {
+            "user" => {
+                let parts = message
+                    .get("parts")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .or_else(|| {
+                        message.get("content")
+                            .and_then(Value::as_str)
+                            .map(|text| vec![json!({ "text": text })])
+                    });
+
+                if let Some(parts) = parts {
+                    normalized.push(json!({
+                        "role": "user",
+                        "parts": parts
+                    }));
+                }
+            }
+
+            "assistant" | "model" => {
+                let parts = message
+                    .get("parts")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .or_else(|| {
+                        message.get("content")
+                            .and_then(Value::as_str)
+                            .map(|text| vec![json!({ "text": text })])
+                    });
+
+                if let Some(parts) = parts {
+                    normalized.push(json!({
+                        "role": "model",
+                        "parts": parts
+                    }));
+                }
+            }
+
+            "tool" => {
+                let tool_name = message
+                    .get("name")
+                    .or_else(|| message.get("tool_name"))
+                    .and_then(Value::as_str);
+
+                let result = message
+                    .get("content")
+                    .or_else(|| message.get("result"))
+                    .cloned()
+                    .unwrap_or(Value::Null);
+
+                if let Some(name) = tool_name {
+                    normalized.push(json!({
+                        "role": "user",
+                        "parts": [{
+                            "functionResponse": {
+                                "name": name,
+                                "response": {
+                                    "result": result
+                                }
+                            }
+                        }]
+                    }));
+                }
+            }
+
+            _ => {}
+        }
+    }
+
+    normalized
+}
 /// Convert Gemini-style conversation history into Ollama messages.
 ///
 /// Handles:

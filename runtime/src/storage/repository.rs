@@ -3,7 +3,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
-use crate::storage::models::{AgentRun, AgentStep, PendingToolCall, RunArtifact};
+use crate::storage::models::{AgentRun, AgentStep, PendingToolCall, RunArtifact, ToolCacheEntry};
 
 use super::models::{Attachment, Conversation, Log, Message};
 
@@ -2333,4 +2333,173 @@ pub fn get_run_artifacts(conn: &Connection, run_id: &str) -> rusqlite::Result<Ve
     })?;
 
     rows.collect()
+}
+
+
+pub fn get_tool_cache(
+    conn: &Connection,
+    server_name: &str,
+    tool_name: &str,
+    canonical_args: &str,
+    input_fingerprint: &str,
+) -> rusqlite::Result<Option<ToolCacheEntry>> {
+    let now = current_timestamp();
+
+    let result = conn.query_row(
+        "
+        SELECT
+            cache_key, server_name, tool_name,
+            canonical_args, args_hash, input_fingerprint,
+            tool_version, processor_version,
+            output, output_blob_path, output_hash,
+            created_at, last_accessed_at, expires_at, size_bytes
+        FROM tool_cache
+        WHERE server_name = ?1
+          AND tool_name = ?2
+          AND canonical_args = ?3
+          AND input_fingerprint = ?4
+          AND (expires_at IS NULL OR expires_at > ?5)
+          AND (output IS NOT NULL OR output_blob_path IS NOT NULL)
+        LIMIT 1
+        ",
+        params![
+            server_name,
+            tool_name,
+            canonical_args,
+            input_fingerprint,
+            now
+        ],
+        |row| {
+            Ok(ToolCacheEntry {
+                cache_key: row.get(0)?,
+                server_name: row.get(1)?,
+                tool_name: row.get(2)?,
+                canonical_args: row.get(3)?,
+                args_hash: row.get(4)?,
+                input_fingerprint: row.get(5)?,
+                tool_version: row.get(6)?,
+                processor_version: row.get(7)?,
+                output: row.get(8)?,
+                output_blob_path: row.get(9)?,
+                output_hash: row.get(10)?,
+                created_at: row.get(11)?,
+                last_accessed_at: row.get(12)?,
+                expires_at: row.get(13)?,
+                size_bytes: row.get(14)?,
+            })
+        },
+    );
+
+    match result {
+        Ok(entry) => {
+            conn.execute(
+                "UPDATE tool_cache SET last_accessed_at = ?1 WHERE cache_key = ?2",
+                params![now, entry.cache_key],
+            )?;
+
+            Ok(Some(entry))
+        }
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+pub fn save_tool_cache(
+    conn: &Connection,
+    entry: &ToolCacheEntry,
+) -> rusqlite::Result<()> {
+    let now = current_timestamp();
+
+    conn.execute(
+        "
+        INSERT INTO tool_cache (
+            cache_key, server_name, tool_name,
+            canonical_args, args_hash, input_fingerprint,
+            tool_version, processor_version,
+            output, output_blob_path, output_hash,
+            created_at, last_accessed_at, expires_at, size_bytes
+        )
+        VALUES (
+            ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
+            ?9, ?10, ?11, ?12, ?13, ?14, ?15
+        )
+        ON CONFLICT(cache_key) DO UPDATE SET
+            output = excluded.output,
+            output_blob_path = excluded.output_blob_path,
+            output_hash = excluded.output_hash,
+            last_accessed_at = excluded.last_accessed_at,
+            expires_at = excluded.expires_at,
+            size_bytes = excluded.size_bytes
+        ",
+        params![
+            entry.cache_key,
+            entry.server_name,
+            entry.tool_name,
+            entry.canonical_args,
+            entry.args_hash,
+            entry.input_fingerprint,
+            entry.tool_version,
+            entry.processor_version,
+            entry.output,
+            entry.output_blob_path,
+            entry.output_hash,
+            entry.created_at,
+            now,
+            entry.expires_at,
+            entry.size_bytes,
+        ],
+    )?;
+
+    Ok(())
+}
+
+pub fn save_tool_cache_input(
+    conn: &Connection,
+    id: &str,
+    cache_key: &str,
+    input_path: Option<&str>,
+    input_hash: &str,
+    input_role: Option<&str>,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "
+        INSERT INTO tool_cache_inputs (
+            id, cache_key, input_path, input_hash, input_role
+        )
+        VALUES (?1, ?2, ?3, ?4, ?5)
+        ",
+        params![id, cache_key, input_path, input_hash, input_role],
+    )?;
+
+    Ok(())
+}
+
+pub fn invalidate_tool_cache_by_input(
+    conn: &Connection,
+    input_hash: &str,
+) -> rusqlite::Result<usize> {
+    conn.execute(
+        "
+        DELETE FROM tool_cache
+        WHERE cache_key IN (
+            SELECT cache_key
+            FROM tool_cache_inputs
+            WHERE input_hash = ?1
+        )
+        ",
+        params![input_hash],
+    )
+}
+
+pub fn delete_expired_tool_cache(
+    conn: &Connection,
+) -> rusqlite::Result<usize> {
+    conn.execute(
+        "
+        DELETE FROM tool_cache
+        WHERE expires_at IS NOT NULL
+          AND expires_at <= ?1
+        ",
+        params![current_timestamp()],
+    )
 }
