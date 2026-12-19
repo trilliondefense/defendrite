@@ -1,4 +1,3 @@
-
 use serde_json::{json, Value};
 
 #[derive(Debug, Clone)]
@@ -13,11 +12,7 @@ fn has_gemini_function_call(message: &Value) -> bool {
     message
         .get("parts")
         .and_then(Value::as_array)
-        .map(|parts| {
-            parts.iter().any(|part| {
-                part.get("functionCall").is_some()
-            })
-        })
+        .map(|parts| parts.iter().any(|part| part.get("functionCall").is_some()))
         .unwrap_or(false)
 }
 
@@ -28,8 +23,7 @@ fn has_gemini_function_response(message: &Value) -> bool {
         .and_then(Value::as_array)
         .map(|parts| {
             parts.iter().any(|part| {
-                part.get("function_response").is_some()
-                    || part.get("functionResponse").is_some()
+                part.get("function_response").is_some() || part.get("functionResponse").is_some()
             })
         })
         .unwrap_or(false)
@@ -52,10 +46,7 @@ fn has_ollama_tool_call(message: &Value) -> bool {
 /// Tool interactions are treated conservatively:
 /// if the selected boundary cuts through a tool interaction,
 /// the boundary is moved backwards.
-pub fn select_compaction_window(
-    messages: &[Value],
-    keep_recent: usize,
-) -> Option<CompactionBatch> {
+pub fn select_compaction_window(messages: &[Value], keep_recent: usize) -> Option<CompactionBatch> {
     if messages.len() <= keep_recent {
         return None;
     }
@@ -73,14 +64,10 @@ pub fn select_compaction_window(
         let next = &messages[split];
 
         let gemini_boundary =
-            has_gemini_function_call(previous)
-                || has_gemini_function_response(next);
+            has_gemini_function_call(previous) || has_gemini_function_response(next);
 
-        let ollama_boundary =
-            has_ollama_tool_call(previous)
-                || next.get("role")
-                    .and_then(Value::as_str)
-                    == Some("tool");
+        let ollama_boundary = has_ollama_tool_call(previous)
+            || next.get("role").and_then(Value::as_str) == Some("tool");
 
         if gemini_boundary || ollama_boundary {
             split -= 1;
@@ -110,11 +97,13 @@ pub fn build_summary_prompt(
     messages: &[Value],
     max_tokens: usize,
 ) -> String {
-    let conversation = serde_json::to_string_pretty(messages)
-        .unwrap_or_else(|_| messages.iter()
+    let conversation = serde_json::to_string_pretty(messages).unwrap_or_else(|_| {
+        messages
+            .iter()
             .map(Value::to_string)
             .collect::<Vec<_>>()
-            .join("\n"));
+            .join("\n")
+    });
 
     format!(
         r#"
@@ -154,9 +143,7 @@ Maximum summary length: {} tokens.
 
 Return only the updated summary.
 "#,
-        previous_summary,
-        conversation,
-        max_tokens
+        previous_summary, conversation, max_tokens
     )
 }
 

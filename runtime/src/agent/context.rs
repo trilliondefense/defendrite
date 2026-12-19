@@ -1,12 +1,8 @@
-
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    compaction::{
-        select_compaction_window,
-        CompactionBatch,
-    },
+    compaction::{select_compaction_window, CompactionBatch},
     models::ModelInfo,
     token_counter::TokenCounter,
 };
@@ -17,15 +13,9 @@ pub struct ConversationSummary {
     pub summarized_messages: usize,
 }
 use super::data::{
-    CONTEXT_WINDOW,
-    CONTEXT_COMPACTION_THRESHOLD,
-    CONTEXT_TARGET_USAGE,
-    CONTEXT_RESERVED_TOKENS,
-    CONTEXT_SAFETY_MARGIN,
-    CONTEXT_SUMMARY_MAX_TOKENS,
-    CONTEXT_KEEP_RECENT_MESSAGES,
+    CONTEXT_COMPACTION_THRESHOLD, CONTEXT_KEEP_RECENT_MESSAGES, CONTEXT_RESERVED_TOKENS,
+    CONTEXT_SAFETY_MARGIN, CONTEXT_SUMMARY_MAX_TOKENS, CONTEXT_TARGET_USAGE, CONTEXT_WINDOW,
 };
-
 
 #[derive(Debug, Clone)]
 pub struct ContextConfig {
@@ -81,15 +71,11 @@ impl ContextConfig {
     }
 
     pub fn compaction_limit(&self) -> usize {
-        (self.input_budget() as f32
-            * self.compaction_threshold.clamp(0.1, 0.95))
-            as usize
+        (self.input_budget() as f32 * self.compaction_threshold.clamp(0.1, 0.95)) as usize
     }
 
     pub fn target_tokens(&self) -> usize {
-        (self.input_budget() as f32
-            * self.target_usage.clamp(0.1, 0.95))
-            as usize
+        (self.input_budget() as f32 * self.target_usage.clamp(0.1, 0.95)) as usize
     }
 }
 #[derive(Debug, Clone)]
@@ -119,11 +105,7 @@ impl ContextManager {
         &self.summary
     }
 
-    pub fn update_summary(
-        &mut self,
-        content: String,
-        summarized_messages: usize,
-    ) {
+    pub fn update_summary(&mut self, content: String, summarized_messages: usize) {
         self.summary.content = content;
         self.summary.summarized_messages += summarized_messages;
     }
@@ -132,9 +114,9 @@ impl ContextManager {
         !self.summary.content.trim().is_empty()
     }
     pub fn with_summary(
-            config: ContextConfig,
-            summary: String,
-            summarized_messages: usize,
+        config: ContextConfig,
+        summary: String,
+        summarized_messages: usize,
     ) -> Self {
         Self {
             config,
@@ -149,10 +131,7 @@ impl ContextManager {
     ///
     /// Keeping the summary in the system prompt avoids
     /// introducing provider-specific history messages.
-    pub fn build_system_prompt(
-        &self,
-        base_prompt: &str,
-    ) -> String {
+    pub fn build_system_prompt(&self, base_prompt: &str) -> String {
         if !self.has_summary() {
             return base_prompt.to_string();
         }
@@ -171,64 +150,30 @@ for the latest user instructions.
 Continue the task using both this context and the recent
 conversation history.
 "#,
-            base_prompt,
-            self.summary.content
+            base_prompt, self.summary.content
         )
     }
 
     /// Estimate current request token usage.
-    pub fn estimate_usage(
-        &self,
-        system_prompt: &str,
-        messages: &[Value],
-        tools: &Value,
-    ) -> usize {
-        TokenCounter::estimate_request(
-            system_prompt,
-            messages,
-            tools,
-        )
+    pub fn estimate_usage(&self, system_prompt: &str, messages: &[Value], tools: &Value) -> usize {
+        TokenCounter::estimate_request(system_prompt, messages, tools)
     }
 
     /// Check whether context compaction is necessary.
-    pub fn should_compact(
-        &self,
-        system_prompt: &str,
-        messages: &[Value],
-        tools: &Value,
-    ) -> bool {
-        let usage = self.estimate_usage(
-            system_prompt,
-            messages,
-            tools,
-        );
+    pub fn should_compact(&self, system_prompt: &str, messages: &[Value], tools: &Value) -> bool {
+        let usage = self.estimate_usage(system_prompt, messages, tools);
 
         usage >= self.config.compaction_limit()
     }
 
     /// Select old messages for compaction.
-    pub fn prepare_compaction(
-        &self,
-        messages: &[Value],
-    ) -> Option<CompactionBatch> {
-        select_compaction_window(
-            messages,
-            self.config.keep_recent_messages,
-        )
+    pub fn prepare_compaction(&self, messages: &[Value]) -> Option<CompactionBatch> {
+        select_compaction_window(messages, self.config.keep_recent_messages)
     }
 
     /// Check whether a request fits the estimated input budget.
-    pub fn fits_context(
-        &self,
-        system_prompt: &str,
-        messages: &[Value],
-        tools: &Value,
-    ) -> bool {
-        self.estimate_usage(
-            system_prompt,
-            messages,
-            tools,
-        ) <= self.config.input_budget()
+    pub fn fits_context(&self, system_prompt: &str, messages: &[Value], tools: &Value) -> bool {
+        self.estimate_usage(system_prompt, messages, tools) <= self.config.input_budget()
     }
 
     /// Expose summary length configuration.

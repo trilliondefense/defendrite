@@ -205,9 +205,7 @@ fn get_agent_run(
 }
 
 #[tauri::command]
-fn list_interrupted_runs(
-    app_handle: tauri::AppHandle,
-) -> Result<Vec<runtime::AgentRun>, String> {
+fn list_interrupted_runs(app_handle: tauri::AppHandle) -> Result<Vec<runtime::AgentRun>, String> {
     runtime::list_interrupted_runs(&app_handle)
 }
 
@@ -313,18 +311,11 @@ fn retry_tool_call(
     tool_call_id: String,
     confirmed: bool,
 ) -> Result<(), String> {
-    runtime::retry_tool_call(
-        &app_handle,
-        &tool_call_id,
-        confirmed,
-    )
+    runtime::retry_tool_call(&app_handle, &tool_call_id, confirmed)
 }
 
 #[tauri::command]
-fn skip_tool_call(
-    app_handle: tauri::AppHandle,
-    tool_call_id: String,
-) -> Result<(), String> {
+fn skip_tool_call(app_handle: tauri::AppHandle, tool_call_id: String) -> Result<(), String> {
     runtime::skip_tool_call(&app_handle, &tool_call_id)
 }
 
@@ -416,26 +407,16 @@ fn finish_agent_run(
     run_id: String,
     conversation_id: String,
 ) -> Result<(), String> {
-    runtime::finish_agent_run(
-        &app_handle,
-        &run_id,
-        &conversation_id,
-    )
+    runtime::finish_agent_run(&app_handle, &run_id, &conversation_id)
 }
 
 #[tauri::command]
-fn cancel_agent_run(
-    app_handle: tauri::AppHandle,
-    run_id: String,
-) -> Result<(), String> {
+fn cancel_agent_run(app_handle: tauri::AppHandle, run_id: String) -> Result<(), String> {
     runtime::cancel_agent_run(&app_handle, &run_id)
 }
 
 #[tauri::command]
-fn resume_agent_run(
-    app_handle: tauri::AppHandle,
-    run_id: String,
-) -> Result<(), String> {
+fn resume_agent_run(app_handle: tauri::AppHandle, run_id: String) -> Result<(), String> {
     runtime::resume_agent_run(&app_handle, &run_id)
 }
 
@@ -445,11 +426,7 @@ fn associate_run_input(
     run_id: String,
     message_id: i64,
 ) -> Result<(), String> {
-    runtime::associate_run_input(
-        &app_handle,
-        &run_id,
-        message_id,
-    )
+    runtime::associate_run_input(&app_handle, &run_id, message_id)
 }
 
 // --------------------------------------------------
@@ -505,26 +482,21 @@ pub fn run() {
             finish_agent_run,
             cancel_agent_run,
             resume_agent_run,
-
             // Agent steps
             get_agent_steps,
             start_agent_step,
             finish_agent_step,
-
             // Tool calls
             get_pending_tool_calls,
             register_pending_tool_call,
             set_pending_tool_status,
             retry_tool_call,
             skip_tool_call,
-
             // Tool attempts
             start_tool_attempt,
             finish_tool_attempt,
-
             // Artifacts
             get_run_artifacts,
-
             // Run input
             associate_run_input,
         ])

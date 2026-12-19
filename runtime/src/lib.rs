@@ -14,8 +14,9 @@ pub use mcp::config::{McpConfig, McpServerConfig};
 pub use mcp::types::McpTool;
 pub use playbooks::models::{Playbook, PlaybookContent};
 pub use reports::models::Report;
-pub use storage::models::{Attachment, Conversation, Log, Message,AgentRun, AgentStep, PendingToolCall, RunArtifact};
-
+pub use storage::models::{
+    AgentRun, AgentStep, Attachment, Conversation, Log, Message, PendingToolCall, RunArtifact,
+};
 
 // Resolve the shared MCP configuration file.
 fn mcp_config_path(app_handle: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
@@ -508,51 +509,38 @@ pub async fn handle_agent_request(
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "google".to_string());
 
+    // Load existing context summary.
+    let (context_summary, summarized_messages) =
+        match storage::get_context_summary(&db, conversation_id) {
+            Ok(summary) => summary,
 
-        // Load existing context summary.
-        let (context_summary, summarized_messages) =
-            match storage::get_context_summary(&db, conversation_id) {
-                Ok(summary) => summary,
+            Err(error) => {
+                eprintln!("Failed to load conversation context: {error}");
 
-                Err(error) => {
-                    eprintln!("Failed to load conversation context: {error}");
+                return emit_error(app_handle, "Could not load conversation context.");
+            }
+        };
 
-                    return emit_error(
-                        app_handle,
-                        "Could not load conversation context.",
-                    );
-                }
-            };
+    // Create agent run.
+    let run_id = uuid::Uuid::new_v4().to_string();
 
-        // Create agent run.
-        let run_id = uuid::Uuid::new_v4().to_string();
+    if let Err(error) = storage::create_run(
+        &mut db,
+        &run_id,
+        conversation_id,
+        "chat",
+        &provider,
+        &model,
+        None,
+    ) {
+        eprintln!("Failed to create agent run: {error}");
 
-        if let Err(error) = storage::create_run(
-            &mut db,
-            &run_id,
-            conversation_id,
-            "chat",
-            &provider,
-            &model,
-            None,
-        ) {
-            eprintln!("Failed to create agent run: {error}");
+        return emit_error(app_handle, "Could not initialize agent execution.");
+    }
 
-            return emit_error(
-                app_handle,
-                "Could not initialize agent execution.",
-            );
-        }
-
-        // Persist user message BEFORE starting agent execution.
-        let user_message_id = match storage::save_message(
-            &db,
-            conversation_id,
-            "user",
-            prompt,
-            None,
-            None,
-        ) {
+    // Persist user message BEFORE starting agent execution.
+    let user_message_id =
+        match storage::save_message(&db, conversation_id, "user", prompt, None, None) {
             Ok(id) => id,
 
             Err(error) => {
@@ -565,148 +553,116 @@ pub async fn handle_agent_request(
                     Some("Failed to persist user message"),
                 );
 
-                return emit_error(
-                    app_handle,
-                    "Could not save conversation history.",
-                );
+                return emit_error(app_handle, "Could not save conversation history.");
             }
         };
 
-        // Save attachments against the user message.
-        if let Err(error) = storage::save_message_attachments(
-            &db,
-            user_message_id,
-            attachments,
-        ) {
-            eprintln!("Failed to save message attachments: {error}");
+    // Save attachments against the user message.
+    if let Err(error) = storage::save_message_attachments(&db, user_message_id, attachments) {
+        eprintln!("Failed to save message attachments: {error}");
 
-            let _ = storage::update_run_status(
-                &db,
-                &run_id,
-                "failed",
-                Some("Failed to persist attachments"),
-            );
-
-            return emit_error(
-                app_handle,
-                "Could not save message attachments.",
-            );
-        }
-
-        // Associate input message with agent run.
-        if let Err(error) = storage::set_input_message(
+        let _ = storage::update_run_status(
             &db,
             &run_id,
-            user_message_id,
-        ) {
-            eprintln!("Failed to associate input message: {error}");
+            "failed",
+            Some("Failed to persist attachments"),
+        );
 
-            return emit_error(
-                app_handle,
-                "Could not initialize agent execution.",
-            );
-        }
+        return emit_error(app_handle, "Could not save message attachments.");
+    }
 
-        // Mark conversation as running.
-        if let Err(error) = db.execute(
-            "
+    // Associate input message with agent run.
+    if let Err(error) = storage::set_input_message(&db, &run_id, user_message_id) {
+        eprintln!("Failed to associate input message: {error}");
+
+        return emit_error(app_handle, "Could not initialize agent execution.");
+    }
+
+    // Mark conversation as running.
+    if let Err(error) = db.execute(
+        "
             UPDATE conversations
             SET status = 'running',
                 active_run_id = ?1,
                 updated_at = ?2
             WHERE id = ?3
             ",
-            rusqlite::params![
-                run_id,
-                storage::current_timestamp(),
-                conversation_id
-            ],
-        ) {
-            eprintln!("Failed to update conversation status: {error}");
+        rusqlite::params![run_id, storage::current_timestamp(), conversation_id],
+    ) {
+        eprintln!("Failed to update conversation status: {error}");
+
+        return emit_error(app_handle, "Could not initialize agent execution.");
+    }
+
+    // Release database connection before async execution.
+    drop(db);
+
+    // Execute agent.
+    let result = match crate::agent::r#loop::run(
+        contents,
+        &api_key,
+        &model,
+        provider,
+        context_summary,
+        summarized_messages,
+        app_handle,
+        &run_id,
+        conversation_id,
+    )
+    .await
+    {
+        Ok(result) => result,
+
+        Err(error) => {
+            eprintln!("Agent execution failed: {error}");
+
+            let _ = save_log(
+                app_handle,
+                "Error".to_string(),
+                "Agent send message failed".to_string(),
+                error.to_string(),
+            );
 
             return emit_error(
                 app_handle,
-                "Could not initialize agent execution.",
+                "Agent execution failed. Check application logs.",
             );
         }
+    };
 
-        // Release database connection before async execution.
-        drop(db);
+    let answer = result.answer;
 
-        // Execute agent.
-        let result = match crate::agent::r#loop::run(
-            contents,
-            &api_key,
-            &model,
-            provider,
-            context_summary,
-            summarized_messages,
-            app_handle,
-            &run_id,
-            conversation_id,
-        ).await {
-            Ok(result) => result,
+    // Validate response.
+    if answer.trim().is_empty() {
+        eprintln!("Agent returned an empty response.");
 
-            Err(error) => {
-                eprintln!("Agent execution failed: {error}");
+        return emit_error(app_handle, "Agent returned an empty response.");
+    }
 
-                let _ = save_log(
-                    app_handle,
-                    "Error".to_string(),
-                    "Agent send message failed".to_string(),
-                    error.to_string(),
-                );
+    // Save latest context summary.
+    let db = match open_conversation_db(app_handle) {
+        Ok(db) => db,
 
-                return emit_error(
-                    app_handle,
-                    "Agent execution failed. Check application logs.",
-                );
-            }
-        };
+        Err(error) => {
+            eprintln!("Failed to reopen database: {error}");
 
-        let answer = result.answer;
-
-        // Validate response.
-        if answer.trim().is_empty() {
-            eprintln!("Agent returned an empty response.");
-
-            return emit_error(
-                app_handle,
-                "Agent returned an empty response.",
-            );
+            return emit_error(app_handle, "Could not save conversation context.");
         }
+    };
 
-        // Save latest context summary.
-        let db = match open_conversation_db(app_handle) {
-            Ok(db) => db,
+    if let Err(error) = storage::save_context_summary(
+        &db,
+        conversation_id,
+        &result.context_summary,
+        result.summarized_messages,
+    ) {
+        eprintln!("Failed to save context summary: {error}");
 
-            Err(error) => {
-                eprintln!("Failed to reopen database: {error}");
+        return emit_error(app_handle, "Could not save conversation context.");
+    }
 
-                return emit_error(
-                    app_handle,
-                    "Could not save conversation context.",
-                );
-            }
-        };
-
-        if let Err(error) = storage::save_context_summary(
-            &db,
-            conversation_id,
-            &result.context_summary,
-            result.summarized_messages,
-        ) {
-            eprintln!("Failed to save context summary: {error}");
-
-            return emit_error(
-                app_handle,
-                "Could not save conversation context.",
-            );
-        }
-
-        // Return answer.
-        answer
-
+    // Return answer.
+    answer
 }
 
 fn emit_error(app_handle: &AppHandle, message: &str) -> String {
@@ -719,7 +675,6 @@ fn emit_error(app_handle: &AppHandle, message: &str) -> String {
     display_message
 }
 
-
 pub fn list_agent_runs(
     app_handle: &AppHandle,
     conversation_id: &str,
@@ -730,37 +685,30 @@ pub fn list_agent_runs(
         .map_err(|e| emit_error(app_handle, &format!("Could not retrieve agent runs: {e}")))
 }
 
-pub fn get_agent_run(
-    app_handle: &AppHandle,
-    run_id: &str,
-) -> Result<AgentRun, String> {
+pub fn get_agent_run(app_handle: &AppHandle, run_id: &str) -> Result<AgentRun, String> {
     let db = open_conversation_db(app_handle)?;
 
     storage::get_agent_run(&db, run_id)
         .map_err(|e| emit_error(app_handle, &format!("Could not retrieve agent run: {e}")))
 }
 
-pub fn list_interrupted_runs(
-    app_handle: &AppHandle,
-) -> Result<Vec<AgentRun>, String> {
+pub fn list_interrupted_runs(app_handle: &AppHandle) -> Result<Vec<AgentRun>, String> {
     let db = open_conversation_db(app_handle)?;
 
-    storage::list_interrupted_runs(&db)
-        .map_err(|e| emit_error(app_handle, &format!("Could not retrieve interrupted runs: {e}")))
+    storage::list_interrupted_runs(&db).map_err(|e| {
+        emit_error(
+            app_handle,
+            &format!("Could not retrieve interrupted runs: {e}"),
+        )
+    })
 }
 
-
-
-pub fn get_agent_steps(
-    app_handle: &AppHandle,
-    run_id: &str,
-) -> Result<Vec<AgentStep>, String> {
+pub fn get_agent_steps(app_handle: &AppHandle, run_id: &str) -> Result<Vec<AgentStep>, String> {
     let db = open_conversation_db(app_handle)?;
 
     storage::get_agent_steps(&db, run_id)
         .map_err(|e| emit_error(app_handle, &format!("Could not retrieve agent steps: {e}")))
 }
-
 
 pub fn get_pending_tool_calls(
     app_handle: &AppHandle,
@@ -768,8 +716,12 @@ pub fn get_pending_tool_calls(
 ) -> Result<Vec<PendingToolCall>, String> {
     let db = open_conversation_db(app_handle)?;
 
-    storage::get_pending_tool_calls(&db, run_id)
-        .map_err(|e| emit_error(app_handle, &format!("Could not retrieve pending tool calls: {e}")))
+    storage::get_pending_tool_calls(&db, run_id).map_err(|e| {
+        emit_error(
+            app_handle,
+            &format!("Could not retrieve pending tool calls: {e}"),
+        )
+    })
 }
 
 pub fn retry_pending_tool(
@@ -783,36 +735,29 @@ pub fn retry_pending_tool(
         return Err("User confirmation is required to retry this tool call".to_string());
     }
 
-    storage::retry_pending_tool(&db, tool_call_id,confirmed)
+    storage::retry_pending_tool(&db, tool_call_id, confirmed)
         .map_err(|e| emit_error(app_handle, &format!("Could not retry pending tool: {e}")))
 }
 
-pub fn skip_pending_tool(
-    app_handle: &AppHandle,
-    tool_call_id: &str,
-) -> Result<(), String> {
+pub fn skip_pending_tool(app_handle: &AppHandle, tool_call_id: &str) -> Result<(), String> {
     let db = open_conversation_db(app_handle)?;
 
     storage::skip_pending_tool(&db, tool_call_id)
         .map_err(|e| emit_error(app_handle, &format!("Could not skip pending tool: {e}")))
 }
 
-
-pub fn get_run_artifacts(
-    app_handle: &AppHandle,
-    run_id: &str,
-) -> Result<Vec<RunArtifact>, String> {
+pub fn get_run_artifacts(app_handle: &AppHandle, run_id: &str) -> Result<Vec<RunArtifact>, String> {
     let db = open_conversation_db(app_handle)?;
 
-    storage::get_run_artifacts(&db, run_id)
-        .map_err(|e| emit_error(app_handle, &format!("Could not retrieve run artifacts: {e}")))
+    storage::get_run_artifacts(&db, run_id).map_err(|e| {
+        emit_error(
+            app_handle,
+            &format!("Could not retrieve run artifacts: {e}"),
+        )
+    })
 }
 
-
-pub fn cancel_agent_run(
-    app_handle: &AppHandle,
-    run_id: &str,
-) -> Result<(), String> {
+pub fn cancel_agent_run(app_handle: &AppHandle, run_id: &str) -> Result<(), String> {
     let db = open_conversation_db(app_handle)?;
 
     storage::request_run_cancellation(&db, run_id)
@@ -828,33 +773,21 @@ pub fn cancel_agent_run(
 
     Ok(())
 }
-pub fn resume_agent_run(
-    app_handle: &AppHandle,
-    run_id: &str,
-) -> Result<(), String> {
-    let mut db:rusqlite::Connection = open_conversation_db(app_handle)?;
+pub fn resume_agent_run(app_handle: &AppHandle, run_id: &str) -> Result<(), String> {
+    let mut db: rusqlite::Connection = open_conversation_db(app_handle)?;
 
-    crate::agent::recovery::resume_agent_run(app_handle, &mut db,run_id)
+    crate::agent::recovery::resume_agent_run(app_handle, &mut db, run_id)
         .map_err(|e| emit_error(app_handle, &format!("Could not resume agent run: {e}")))?;
     Ok(())
 }
 
-
-pub fn emit_agent_event<T: Serialize + Clone>(
-    app_handle: &AppHandle,
-    event: &str,
-    payload: T,
-) {
+pub fn emit_agent_event<T: Serialize + Clone>(app_handle: &AppHandle, event: &str, payload: T) {
     if let Err(error) = app_handle.emit(event, payload) {
         eprintln!("Failed to emit {event} event: {error}");
     }
 }
 
-pub fn emit_run_started(
-    app_handle: &AppHandle,
-    run_id: &str,
-    conversation_id: &str,
-) {
+pub fn emit_run_started(app_handle: &AppHandle, run_id: &str, conversation_id: &str) {
     emit_agent_event(
         app_handle,
         "agent:run_started",
@@ -863,8 +796,7 @@ pub fn emit_run_started(
             "conversation_id": conversation_id,
         }),
     );
-}   
-
+}
 
 pub fn emit_run_status(
     app_handle: &AppHandle,
@@ -904,7 +836,6 @@ pub fn emit_assistant_chunk(
     );
 }
 
-
 pub fn emit_tool_call(
     app_handle: &AppHandle,
     run_id: &str,
@@ -928,12 +859,7 @@ pub fn emit_tool_call(
     );
 }
 
-pub fn emit_tool_started(
-    app_handle: &AppHandle,
-    run_id: &str,
-    step_id: &str,
-    tool_call_id: &str,
-) {
+pub fn emit_tool_started(app_handle: &AppHandle, run_id: &str, step_id: &str, tool_call_id: &str) {
     emit_agent_event(
         app_handle,
         "agent:tool_started",
@@ -1104,13 +1030,7 @@ pub fn finish_agent_run(
     storage::complete_run(&mut db, run_id, conversation_id)
         .map_err(|e| emit_error(app_handle, &format!("Could not complete agent run: {e}")))?;
 
-    emit_run_finished(
-        app_handle,
-        run_id,
-        conversation_id,
-        "completed",
-        None,
-    );
+    emit_run_finished(app_handle, run_id, conversation_id, "completed", None);
 
     Ok(())
 }
@@ -1124,14 +1044,8 @@ pub fn start_agent_step(
 ) -> Result<String, String> {
     let mut db = open_conversation_db(app_handle)?;
 
-    let step_id = storage::create_agent_step(
-        &mut db,
-        run_id,
-        step_type,
-        input,
-        metadata,
-    )
-    .map_err(|e| emit_error(app_handle, &format!("Could not create agent step: {e}")))?;
+    let step_id = storage::create_agent_step(&mut db, run_id, step_type, input, metadata)
+        .map_err(|e| emit_error(app_handle, &format!("Could not create agent step: {e}")))?;
 
     Ok(step_id)
 }
@@ -1163,7 +1077,6 @@ pub fn finish_agent_step(
     Ok(())
 }
 
-
 pub fn register_pending_tool_call(
     app_handle: &AppHandle,
     id: &str,
@@ -1186,7 +1099,12 @@ pub fn register_pending_tool_call(
         arguments,
         idempotency_key,
     )
-    .map_err(|e| emit_error(app_handle, &format!("Could not create pending tool call: {e}")))?;
+    .map_err(|e| {
+        emit_error(
+            app_handle,
+            &format!("Could not create pending tool call: {e}"),
+        )
+    })?;
 
     emit_tool_call(
         app_handle,
@@ -1212,14 +1130,8 @@ pub fn set_pending_tool_status(
 ) -> Result<(), String> {
     let db = open_conversation_db(app_handle)?;
 
-    storage::update_pending_tool_call(
-        &db,
-        tool_call_id,
-        status,
-        result,
-        error,
-    )
-    .map_err(|e| emit_error(app_handle, &format!("Could not update tool call: {e}")))?;
+    storage::update_pending_tool_call(&db, tool_call_id, status, result, error)
+        .map_err(|e| emit_error(app_handle, &format!("Could not update tool call: {e}")))?;
 
     match status {
         "completed" => {
@@ -1270,10 +1182,7 @@ pub fn retry_tool_call(
     Ok(())
 }
 
-pub fn skip_tool_call(
-    app_handle: &AppHandle,
-    tool_call_id: &str,
-) -> Result<(), String> {
+pub fn skip_tool_call(app_handle: &AppHandle, tool_call_id: &str) -> Result<(), String> {
     let db = open_conversation_db(app_handle)?;
 
     storage::skip_pending_tool(&db, tool_call_id)
@@ -1321,7 +1230,6 @@ pub fn start_tool_attempt(
     Ok(())
 }
 
-
 pub fn finish_tool_attempt(
     app_handle: &AppHandle,
     attempt_id: &str,
@@ -1332,14 +1240,8 @@ pub fn finish_tool_attempt(
 ) -> Result<(), String> {
     let db = open_conversation_db(app_handle)?;
 
-    storage::finish_tool_call_attempt(
-        &db,
-        attempt_id,
-        status,
-        result,
-        error,
-    )
-    .map_err(|e| emit_error(app_handle, &format!("Could not finish tool attempt: {e}")))?;
+    storage::finish_tool_call_attempt(&db, attempt_id, status, result, error)
+        .map_err(|e| emit_error(app_handle, &format!("Could not finish tool attempt: {e}")))?;
 
     emit_agent_event(
         app_handle,
@@ -1362,9 +1264,12 @@ pub fn associate_run_input(
 ) -> Result<(), String> {
     let db = open_conversation_db(app_handle)?;
 
-    storage::set_input_message(&db, run_id, message_id)
-        .map_err(|e| emit_error(app_handle, &format!("Could not associate input message: {e}")))?;
+    storage::set_input_message(&db, run_id, message_id).map_err(|e| {
+        emit_error(
+            app_handle,
+            &format!("Could not associate input message: {e}"),
+        )
+    })?;
 
     Ok(())
 }
-

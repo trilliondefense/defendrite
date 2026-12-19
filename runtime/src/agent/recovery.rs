@@ -1,7 +1,6 @@
-
+use crate::{emit_agent_event, storage};
 use rusqlite::Connection;
 use tauri::AppHandle;
-use crate::{emit_agent_event, storage};
 
 pub fn resume_agent_run(
     app_handle: &AppHandle,
@@ -14,10 +13,7 @@ pub fn resume_agent_run(
 
     // 2. Validate run status.
     if run.status != "interrupted" && run.status != "needs_attention" {
-        return Err(format!(
-            "Cannot resume run with status: {}",
-            run.status
-        ));
+        return Err(format!("Cannot resume run with status: {}", run.status));
     }
 
     // 3. Check cancellation request.
@@ -58,7 +54,8 @@ pub fn resume_agent_run(
     }
 
     // 8. Restore execution context.
-    let execution_context = run.execution_context
+    let execution_context = run
+        .execution_context
         .as_deref()
         .ok_or_else(|| "Run execution context is missing".to_string())?;
 
@@ -74,26 +71,16 @@ pub fn resume_agent_run(
     // 10. Check for unresolved tool calls requiring user intervention.
     let needs_attention = tool_calls.iter().any(|tool_call| {
         tool_call.status == "failed"
-            || (
-                tool_call.status == "pending"
-                && tool_call.retry_policy == "manual"
-            )
+            || (tool_call.status == "pending" && tool_call.retry_policy == "manual")
     });
 
     if needs_attention {
-        return Err(
-            "Run has pending tool calls requiring user intervention".to_string()
-        );
+        return Err("Run has pending tool calls requiring user intervention".to_string());
     }
 
     // 11. Update run status.
-    storage::update_run_status(
-        conn,
-        run_id,
-        "running",
-        None,
-    )
-    .map_err(|e| format!("Could not update run status: {e}"))?;
+    storage::update_run_status(conn, run_id, "running", None)
+        .map_err(|e| format!("Could not update run status: {e}"))?;
 
     // 12. Emit resume event.
     emit_agent_event(

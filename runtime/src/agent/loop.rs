@@ -1,13 +1,17 @@
+use crate::open_conversation_db;
+use crate::storage;
 use serde_json::{json, Value};
 use tauri::AppHandle;
-use crate::storage;
-use crate::open_conversation_db;
 
 use crate::{
-    agent::{compaction::build_summary_prompt, context::{AgentResult, ContextConfig, ContextManager}}, mcp::manager, providers::{gemini, ollama},
+    agent::{
+        compaction::build_summary_prompt,
+        context::{AgentResult, ContextConfig, ContextManager},
+    },
+    mcp::manager,
+    providers::{gemini, ollama},
 };
 const SYSTEM_PROMPT: &str = include_str!("system_prompt.md");
-
 
 pub async fn run(
     mut contents: Vec<Value>,
@@ -44,9 +48,7 @@ pub async fn run(
         "google" | "gemini" => gemini::convert_tools(&mcp_tools),
         "ollama" => ollama::convert_tools(&mcp_tools),
         _ => {
-            return Err(
-                format!("Unsupported provider: {}", provider).into()
-            );
+            return Err(format!("Unsupported provider: {}", provider).into());
         }
     };
 
@@ -57,10 +59,7 @@ pub async fn run(
         summarized_messages,
     );
 
-    println!(
-        "Context window: {} tokens",
-        context.config().max_tokens
-    );
+    println!("Context window: {} tokens", context.config().max_tokens);
 
     // 5. Provider-specific history.
     let mut ollama_messages = if provider == "ollama" {
@@ -69,8 +68,7 @@ pub async fn run(
         Vec::new()
     };
 
-    let tools_value =
-        serde_json::to_value(&provider_tools).unwrap_or(Value::Null);
+    let tools_value = serde_json::to_value(&provider_tools).unwrap_or(Value::Null);
 
     // 6. Agent execution loop.
     for iteration in 0..MAX_ITERATIONS {
@@ -80,10 +78,7 @@ pub async fn run(
         {
             let db = open_conversation_db(app_handle)?;
 
-            if storage::is_cancellation_requested(
-                &db,
-                run_id,
-            )? {
+            if storage::is_cancellation_requested(&db, run_id)? {
                 drop(db);
 
                 let db = open_conversation_db(app_handle)?;
@@ -106,22 +101,15 @@ pub async fn run(
             &contents
         };
 
-        let effective_system_prompt =
-            context.build_system_prompt(SYSTEM_PROMPT);
+        let effective_system_prompt = context.build_system_prompt(SYSTEM_PROMPT);
 
         // 7. Context compaction.
-        if context.should_compact(
-            &effective_system_prompt,
-            active_history,
-            &tools_value,
-        ) {
+        if context.should_compact(&effective_system_prompt, active_history, &tools_value) {
             println!("Starting context compaction.");
 
             let batch = context
                 .prepare_compaction(active_history)
-                .ok_or_else(|| {
-                    "No safe context compaction boundary available"
-                })?;
+                .ok_or_else(|| "No safe context compaction boundary available")?;
 
             // Persist compaction checkpoint.
             let summary_step_id;
@@ -129,14 +117,13 @@ pub async fn run(
             {
                 let mut db = open_conversation_db(app_handle)?;
 
-                summary_step_id =
-                    storage::create_agent_step(
-                        &mut db,
-                        run_id,
-                        "context_compaction",
-                        Some(&serde_json::to_string(&batch.messages)?),
-                        None,
-                    )?;
+                summary_step_id = storage::create_agent_step(
+                    &mut db,
+                    run_id,
+                    "context_compaction",
+                    Some(&serde_json::to_string(&batch.messages)?),
+                    None,
+                )?;
             }
 
             // Build summary prompt.
@@ -166,15 +153,15 @@ pub async fn run(
                          Return only the requested summary. \
                          Do not call tools.",
                         app_handle,
-                    ).await?;
+                    )
+                    .await?;
 
-                    if response.parts.iter().any(|part| {
-                        part.get("functionCall").is_some()
-                    }) {
-                        return Err(
-                            "Summarization unexpectedly requested a tool"
-                                .into()
-                        );
+                    if response
+                        .parts
+                        .iter()
+                        .any(|part| part.get("functionCall").is_some())
+                    {
+                        return Err("Summarization unexpectedly requested a tool".into());
                     }
 
                     response.text
@@ -196,13 +183,11 @@ pub async fn run(
                          Return only the requested summary. \
                          Do not call tools.",
                         app_handle,
-                    ).await?;
+                    )
+                    .await?;
 
                     if !response.tool_calls.is_empty() {
-                        return Err(
-                            "Summarization unexpectedly requested a tool"
-                                .into()
-                        );
+                        return Err("Summarization unexpectedly requested a tool".into());
                     }
 
                     response.text
@@ -226,10 +211,7 @@ pub async fn run(
             }
 
             // Update rolling summary.
-            context.update_summary(
-                summary_result,
-                batch.compacted_count,
-            );
+            context.update_summary(summary_result, batch.compacted_count);
 
             // Replace old history with remaining messages.
             match provider.as_str() {
@@ -271,8 +253,7 @@ pub async fn run(
         }
 
         // 8. Recalculate context budget.
-        let effective_system_prompt =
-            context.build_system_prompt(SYSTEM_PROMPT);
+        let effective_system_prompt = context.build_system_prompt(SYSTEM_PROMPT);
 
         let active_history = if provider == "ollama" {
             &ollama_messages
@@ -280,14 +261,8 @@ pub async fn run(
             &contents
         };
 
-        if !context.fits_context(
-            &effective_system_prompt,
-            active_history,
-            &tools_value,
-        ) {
-            return Err(
-                "Context exceeds input budget after compaction".into()
-            );
+        if !context.fits_context(&effective_system_prompt, active_history, &tools_value) {
+            return Err("Context exceeds input budget after compaction".into());
         }
 
         // 9. Persist LLM request checkpoint.
@@ -301,123 +276,99 @@ pub async fn run(
                 run_id,
                 "llm_request",
                 Some(&serde_json::to_string(active_history)?),
-                Some(&json!({
-                    "provider": provider,
-                    "model": model,
-                    "iteration": iteration + 1
-                }).to_string()),
+                Some(
+                    &json!({
+                        "provider": provider,
+                        "model": model,
+                        "iteration": iteration + 1
+                    })
+                    .to_string(),
+                ),
             )?;
 
-            storage::update_run_status(
-                &db,
-                run_id,
-                "running",
-                None,
-            )?;
+            storage::update_run_status(&db, run_id, "running", None)?;
         }
 
         // 10. Generate model response.
         let generation_result = match provider.as_str() {
-            "google" | "gemini" => {
-                gemini::generate(
-                    &client,
-                    api_key,
-                    model,
-                    &contents,
-                    &provider_tools,
-                    &effective_system_prompt,
-                    app_handle,
-                )
-                .await
-                .map(|response| {
-                    let calls = response.parts.iter()
-                        .filter_map(|part| {
-                            let call = part.get("functionCall")?;
+            "google" | "gemini" => gemini::generate(
+                &client,
+                api_key,
+                model,
+                &contents,
+                &provider_tools,
+                &effective_system_prompt,
+                app_handle,
+            )
+            .await
+            .map(|response| {
+                let calls = response
+                    .parts
+                    .iter()
+                    .filter_map(|part| {
+                        let call = part.get("functionCall")?;
 
-                            Some((
-                                call.get("name")?
-                                    .as_str()?
-                                    .to_string(),
+                        Some((
+                            call.get("name")?.as_str()?.to_string(),
+                            call.get("args").cloned().unwrap_or_else(|| json!({})),
+                        ))
+                    })
+                    .collect::<Vec<_>>();
 
-                                call.get("args")
-                                    .cloned()
-                                    .unwrap_or_else(|| json!({})),
-                            ))
-                        })
-                        .collect::<Vec<_>>();
+                let assistant_message = if !calls.is_empty() {
+                    Some(json!({
+                        "role": "model",
+                        "parts": response.parts
+                    }))
+                } else {
+                    None
+                };
 
-                    let assistant_message = if !calls.is_empty() {
-                        Some(json!({
-                            "role": "model",
-                            "parts": response.parts
-                        }))
-                    } else {
-                        None
-                    };
+                (response.text, calls, assistant_message)
+            }),
 
-                    (
-                        response.text,
-                        calls,
-                        assistant_message,
-                    )
-                })
-            }
+            "ollama" => ollama::generate(
+                &client,
+                "http://localhost:11434",
+                model,
+                &ollama_messages,
+                &provider_tools,
+                &effective_system_prompt,
+                app_handle,
+            )
+            .await
+            .map(|response| {
+                println!("Ollama thinking: {}", response.thinking);
 
-            "ollama" => {
-                ollama::generate(
-                    &client,
-                    "http://localhost:11434",
-                    model,
-                    &ollama_messages,
-                    &provider_tools,
-                    &effective_system_prompt,
-                    app_handle,
-                )
-                .await
-                .map(|response| {
-                    println!(
-                        "Ollama thinking: {}",
-                        response.thinking
-                    );
+                let calls = response
+                    .tool_calls
+                    .iter()
+                    .filter_map(|call| {
+                        let function = call.get("function")?;
 
-                    let calls = response.tool_calls.iter()
-                        .filter_map(|call| {
-                            let function = call.get("function")?;
+                        Some((
+                            function.get("name")?.as_str()?.to_string(),
+                            function
+                                .get("arguments")
+                                .cloned()
+                                .unwrap_or_else(|| json!({})),
+                        ))
+                    })
+                    .collect::<Vec<_>>();
 
-                            Some((
-                                function.get("name")?
-                                    .as_str()?
-                                    .to_string(),
+                let assistant_message = if !calls.is_empty() {
+                    Some(response.message.clone())
+                } else {
+                    None
+                };
 
-                                function.get("arguments")
-                                    .cloned()
-                                    .unwrap_or_else(|| json!({})),
-                            ))
-                        })
-                        .collect::<Vec<_>>();
-
-                    let assistant_message = if !calls.is_empty() {
-                        Some(response.message.clone())
-                    } else {
-                        None
-                    };
-
-                    (
-                        response.text,
-                        calls,
-                        assistant_message,
-                    )
-                })
-            }
+                (response.text, calls, assistant_message)
+            }),
 
             _ => unreachable!(),
         };
 
-        let (
-            response_text,
-            tool_calls,
-            assistant_message,
-        ) = match generation_result {
+        let (response_text, tool_calls, assistant_message) = match generation_result {
             Ok(response) => response,
 
             Err(error) => {
@@ -431,18 +382,12 @@ pub async fn run(
                     Some(&error.to_string()),
                 )?;
 
-                storage::update_run_status(
-                    &db,
-                    run_id,
-                    "interrupted",
-                    Some(&error.to_string()),
-                )?;
+                storage::update_run_status(&db, run_id, "interrupted", Some(&error.to_string()))?;
 
                 return Err(error);
             }
         };
 
-        
         // 11. Persist complete assistant response before tool execution.
         {
             let mut db = open_conversation_db(app_handle)?;
@@ -517,9 +462,7 @@ pub async fn run(
                     Some("Provider returned an empty response"),
                 )?;
 
-                return Err(
-                    format!("{} returned an empty response", provider).into()
-                );
+                return Err(format!("{} returned an empty response", provider).into());
             }
 
             let mut db = open_conversation_db(app_handle)?;
@@ -533,11 +476,7 @@ pub async fn run(
             )?;
 
             // Mark run completed and conversation idle.
-            storage::complete_run(
-                &mut db,
-                run_id,
-                conversation_id,
-            )?;
+            storage::complete_run(&mut db, run_id, conversation_id)?;
 
             return Ok(AgentResult {
                 answer: response_text,
@@ -546,10 +485,7 @@ pub async fn run(
             });
         }
 
-        println!(
-            "Model requested {} tool call(s)",
-            tool_calls.len()
-        );
+        println!("Model requested {} tool call(s)", tool_calls.len());
 
         // 13. Execute MCP tool calls.
         for (name, args) in tool_calls {
@@ -560,10 +496,7 @@ pub async fn run(
             {
                 let db = open_conversation_db(app_handle)?;
 
-                if storage::is_cancellation_requested(
-                    &db,
-                    run_id,
-                )? {
+                if storage::is_cancellation_requested(&db, run_id)? {
                     drop(db);
 
                     let db = open_conversation_db(app_handle)?;
@@ -580,9 +513,7 @@ pub async fn run(
             }
 
             // Resolve MCP tool.
-            let tool = match mcp_tools.iter().find(|tool| {
-                tool.name == name
-            }) {
+            let tool = match mcp_tools.iter().find(|tool| tool.name == name) {
                 Some(tool) => tool,
 
                 None => {
@@ -595,9 +526,7 @@ pub async fn run(
                         Some(&format!("Unknown MCP tool: {}", name)),
                     )?;
 
-                    return Err(
-                        format!("Unknown MCP tool: {}", name).into()
-                    );
+                    return Err(format!("Unknown MCP tool: {}", name).into());
                 }
             };
 
@@ -612,17 +541,19 @@ pub async fn run(
             {
                 let mut db = open_conversation_db(app_handle)?;
 
-                tool_step_id =
-                    storage::create_agent_step(
-                        &mut db,
-                        run_id,
-                        "tool_call",
-                        Some(&serde_json::to_string(&args)?),
-                        Some(&json!({
+                tool_step_id = storage::create_agent_step(
+                    &mut db,
+                    run_id,
+                    "tool_call",
+                    Some(&serde_json::to_string(&args)?),
+                    Some(
+                        &json!({
                             "tool_name": name,
                             "server_name": server_name
-                        }).to_string()),
-                    )?;
+                        })
+                        .to_string(),
+                    ),
+                )?;
 
                 storage::create_pending_tool_call(
                     &db,
@@ -643,27 +574,15 @@ pub async fn run(
                     &serde_json::to_string(&args)?,
                 )?;
 
-                storage::update_run_status(
-                    &db,
-                    run_id,
-                    "waiting_for_tool",
-                    None,
-                )?;
+                storage::update_run_status(&db, run_id, "waiting_for_tool", None)?;
             }
 
             // 15. Execute MCP tool.
-            let tool_result = mcp_manager.execute_tool(
-                &server_name,
-                &name,
-                args.clone(),
-            ).await;
+            let tool_result = mcp_manager
+                .execute_tool(&server_name, &name, args.clone())
+                .await;
 
-            let (
-                response_body,
-                tool_status,
-                attempt_status,
-                error_text,
-            ) = match tool_result {
+            let (response_body, tool_status, attempt_status, error_text) = match tool_result {
                 Ok(value) => {
                     let body = match value {
                         Value::Object(_) => value,
@@ -673,21 +592,13 @@ pub async fn run(
                         }),
                     };
 
-                    (
-                        body,
-                        "completed",
-                        "completed",
-                        None,
-                    )
+                    (body, "completed", "completed", None)
                 }
 
                 Err(error) => {
                     let error_message = error.to_string();
 
-                    eprintln!(
-                        "MCP tool execution failed: {}",
-                        error_message
-                    );
+                    eprintln!("MCP tool execution failed: {}", error_message);
 
                     (
                         json!({
@@ -745,12 +656,7 @@ pub async fn run(
                     Some(&tool_call_id),
                 )?;
 
-                storage::update_run_status(
-                    &db,
-                    run_id,
-                    "running",
-                    None,
-                )?;
+                storage::update_run_status(&db, run_id, "running", None)?;
             }
 
             // 17. Append tool result to provider history.
@@ -800,11 +706,7 @@ pub async fn run(
             WHERE id = ?2
               AND active_run_id = ?3
             ",
-            rusqlite::params![
-                storage::current_timestamp(),
-                conversation_id,
-                run_id
-            ],
+            rusqlite::params![storage::current_timestamp(), conversation_id, run_id],
         )?;
     }
 

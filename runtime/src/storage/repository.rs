@@ -23,7 +23,7 @@ pub fn open_db(path: &Path, key: &str) -> rusqlite::Result<Connection> {
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", "FULL")?;
-      
+
     // Create conversations table.
     conn.execute_batch(
         "
@@ -45,7 +45,7 @@ pub fn open_db(path: &Path, key: &str) -> rusqlite::Result<Connection> {
         );
         ",
     )?;
-     conn.execute_batch(
+    conn.execute_batch(
         "
        CREATE INDEX IF NOT EXISTS idx_conversations_status
         ON conversations(status);
@@ -77,7 +77,7 @@ pub fn open_db(path: &Path, key: &str) -> rusqlite::Result<Connection> {
         );
         ",
     )?;
-     conn.execute_batch(
+    conn.execute_batch(
         "    
         CREATE INDEX IF NOT EXISTS idx_messages_conversation
             ON messages(conversation_id, id);
@@ -87,8 +87,8 @@ pub fn open_db(path: &Path, key: &str) -> rusqlite::Result<Connection> {
         ",
     )?;
 
-conn.execute_batch(
-    "
+    conn.execute_batch(
+        "
     CREATE TABLE IF NOT EXISTS agent_runs (
         id TEXT PRIMARY KEY,
 
@@ -171,10 +171,10 @@ conn.execute_batch(
     CREATE INDEX IF NOT EXISTS idx_agent_runs_checkpoint
         ON agent_runs(checkpoint_step_id);
     ",
-)?;
+    )?;
 
-conn.execute_batch(
-    "
+    conn.execute_batch(
+        "
     CREATE TABLE IF NOT EXISTS agent_steps (
         id TEXT PRIMARY KEY,
 
@@ -237,10 +237,10 @@ conn.execute_batch(
     CREATE INDEX IF NOT EXISTS idx_agent_steps_idempotency
         ON agent_steps(run_id, idempotency_key);
     ",
-)?;
+    )?;
 
-conn.execute_batch(
-    "
+    conn.execute_batch(
+        "
     CREATE TABLE IF NOT EXISTS pending_tool_calls (
         id TEXT PRIMARY KEY,
 
@@ -334,9 +334,7 @@ conn.execute_batch(
     CREATE INDEX IF NOT EXISTS idx_tool_calls_idempotency
         ON pending_tool_calls(idempotency_key);
     ",
-)?;
-
-
+    )?;
 
     conn.execute_batch(
         "
@@ -380,7 +378,6 @@ conn.execute_batch(
         ON tool_cache(input_fingerprint);
     ",
     )?;
-
 
     conn.execute_batch(
         "
@@ -446,7 +443,6 @@ conn.execute_batch(
     ",
     )?;
 
-
     conn.execute_batch(
         "
         CREATE TABLE IF NOT EXISTS run_artifacts (
@@ -511,7 +507,6 @@ conn.execute_batch(
     ",
     )?;
 
-
     conn.execute_batch(
         "
         
@@ -528,8 +523,6 @@ conn.execute_batch(
            ON run_artifacts(verification_status);
     ",
     )?;
-
-
 
     conn.execute_batch(
         "
@@ -573,8 +566,6 @@ conn.execute_batch(
     ",
     )?;
 
-
-
     conn.execute_batch(
         "
         CREATE INDEX IF NOT EXISTS idx_global_evidence_hash
@@ -587,7 +578,6 @@ conn.execute_batch(
         ON global_evidence(evidence_type);
     ",
     )?;
-
 
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS evidence_sources (
@@ -631,7 +621,6 @@ conn.execute_batch(
 
     ",
     )?;
-
 
     conn.execute_batch(
         "
@@ -867,12 +856,7 @@ pub fn get_context_summary(
         WHERE id = ?1
         ",
         params![conversation_id],
-        |row| {
-            Ok((
-                row.get(0)?,
-                row.get::<_, i64>(1)? as usize,
-            ))
-        },
+        |row| Ok((row.get(0)?, row.get::<_, i64>(1)? as usize)),
     )
 }
 pub fn list_logs(conn: &Connection) -> rusqlite::Result<Vec<Log>> {
@@ -1133,7 +1117,6 @@ pub fn list_active_conversations(conn: &Connection) -> rusqlite::Result<Vec<Conv
 
 //     Ok(messages)
 // }
-
 
 pub fn save_message(
     conn: &Connection,
@@ -1485,11 +1468,7 @@ pub fn load_history(conn: &Connection, conversation_id: &str) -> rusqlite::Resul
 //     Ok(())
 // }
 
-
-pub fn increment_resume_count(
-    conn: &Connection,
-    run_id: &str,
-) -> rusqlite::Result<()> {
+pub fn increment_resume_count(conn: &Connection, run_id: &str) -> rusqlite::Result<()> {
     let affected = conn.execute(
         "
         UPDATE agent_runs
@@ -1506,10 +1485,7 @@ pub fn increment_resume_count(
 
     Ok(())
 }
-pub fn is_cancellation_requested(
-    conn: &Connection,
-    run_id: &str,
-) -> rusqlite::Result<bool> {
+pub fn is_cancellation_requested(conn: &Connection, run_id: &str) -> rusqlite::Result<bool> {
     conn.query_row(
         "
         SELECT cancel_requested
@@ -1533,11 +1509,7 @@ pub fn update_execution_context(
             updated_at = ?2
         WHERE id = ?3
         ",
-        params![
-            execution_context,
-            current_timestamp(),
-            run_id
-        ],
+        params![execution_context, current_timestamp(), run_id],
     )?;
 
     if affected == 0 {
@@ -1624,7 +1596,6 @@ pub fn update_run_status(
     Ok(())
 }
 
-
 pub fn create_agent_step(
     conn: &mut Connection,
     run_id: &str,
@@ -1662,15 +1633,7 @@ pub fn create_agent_step(
         )
         VALUES (?1, ?2, ?3, ?4, 'running', ?5, ?6, ?7, ?7)
         ",
-        params![
-            id,
-            run_id,
-            sequence,
-            step_type,
-            input,
-            metadata,
-            now
-        ],
+        params![id, run_id, sequence, step_type, input, metadata, now],
     )?;
 
     tx.commit()?;
@@ -1724,11 +1687,7 @@ pub fn get_incomplete_steps(
     )?;
 
     let rows = stmt.query_map(params![run_id], |row| {
-        Ok((
-            row.get(0)?,
-            row.get(1)?,
-            row.get(2)?,
-        ))
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
     })?;
 
     rows.collect()
@@ -1819,13 +1778,7 @@ pub fn update_pending_tool_call(
 pub fn get_unresolved_tool_calls(
     conn: &Connection,
     run_id: &str,
-) -> rusqlite::Result<Vec<(
-    String,
-    String,
-    String,
-    String,
-    String,
-)>> {
+) -> rusqlite::Result<Vec<(String, String, String, String, String)>> {
     let mut stmt = conn.prepare(
         "
         SELECT
@@ -1853,7 +1806,6 @@ pub fn get_unresolved_tool_calls(
 
     rows.collect()
 }
-
 
 pub fn create_tool_call_attempt(
     conn: &Connection,
@@ -1959,11 +1911,7 @@ pub fn create_run(
 
     Ok(())
 }
-pub fn set_input_message(
-    conn: &Connection,
-    run_id: &str,
-    message_id: i64,
-) -> rusqlite::Result<()> {
+pub fn set_input_message(conn: &Connection, run_id: &str, message_id: i64) -> rusqlite::Result<()> {
     let affected = conn.execute(
         "
         UPDATE agent_runs
@@ -2020,7 +1968,6 @@ pub fn save_message_attachments(
     Ok(())
 }
 
-
 // Eventually combine create_run(), save_message(), save_message_attachments(), and set_input_message() into one transaction. This prevents a crash from leaving a run without its input message or vice versa.
 
 pub fn list_agent_runs(
@@ -2069,11 +2016,7 @@ pub fn list_agent_runs(
     rows.collect()
 }
 
-
-pub fn get_agent_run(
-    conn: &Connection,
-    run_id: &str,
-) -> rusqlite::Result<AgentRun> {
+pub fn get_agent_run(conn: &Connection, run_id: &str) -> rusqlite::Result<AgentRun> {
     conn.query_row(
         "
         SELECT
@@ -2113,9 +2056,7 @@ pub fn get_agent_run(
     )
 }
 
-pub fn list_interrupted_runs(
-    conn: &Connection,
-) -> rusqlite::Result<Vec<AgentRun>> {
+pub fn list_interrupted_runs(conn: &Connection) -> rusqlite::Result<Vec<AgentRun>> {
     let mut stmt = conn.prepare(
         "
         SELECT
@@ -2158,10 +2099,7 @@ pub fn list_interrupted_runs(
     rows.collect()
 }
 
-pub fn request_run_cancellation(
-    conn: &Connection,
-    run_id: &str,
-) -> rusqlite::Result<()> {
+pub fn request_run_cancellation(conn: &Connection, run_id: &str) -> rusqlite::Result<()> {
     let affected = conn.execute(
         "
         UPDATE agent_runs
@@ -2186,11 +2124,7 @@ pub fn request_run_cancellation(
     Ok(())
 }
 
-
-pub fn get_agent_steps(
-    conn: &Connection,
-    run_id: &str,
-) -> rusqlite::Result<Vec<AgentStep>> {
+pub fn get_agent_steps(conn: &Connection, run_id: &str) -> rusqlite::Result<Vec<AgentStep>> {
     let mut stmt = conn.prepare(
         "
         SELECT
@@ -2301,14 +2235,7 @@ pub fn retry_pending_tool(
         WHERE id = ?1
         ",
         [tool_call_id],
-        |row| {
-            Ok((
-                row.get(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                row.get(3)?,
-            ))
-        },
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
     )?;
 
     if status != "failed" && status != "unknown" {
@@ -2351,10 +2278,7 @@ pub fn retry_pending_tool(
     Ok(())
 }
 
-pub fn skip_pending_tool(
-    conn: &Connection,
-    tool_call_id: &str,
-) -> rusqlite::Result<()> {
+pub fn skip_pending_tool(conn: &Connection, tool_call_id: &str) -> rusqlite::Result<()> {
     let affected = conn.execute(
         "
         UPDATE pending_tool_calls
@@ -2376,10 +2300,7 @@ pub fn skip_pending_tool(
     Ok(())
 }
 
-pub fn get_run_artifacts(
-    conn: &Connection,
-    run_id: &str,
-) -> rusqlite::Result<Vec<RunArtifact>> {
+pub fn get_run_artifacts(conn: &Connection, run_id: &str) -> rusqlite::Result<Vec<RunArtifact>> {
     let mut stmt = conn.prepare(
         "
         SELECT

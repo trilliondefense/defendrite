@@ -45,7 +45,6 @@ pub struct Log {
     pub details: Option<String>,
 }
 
-
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct AgentRun {
     pub id: String,
