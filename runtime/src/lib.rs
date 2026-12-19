@@ -1,5 +1,6 @@
 use std::fs;
 mod storage;
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use tauri::{AppHandle, Emitter, Manager};
@@ -14,6 +15,8 @@ pub use mcp::types::McpTool;
 pub use playbooks::models::{Playbook, PlaybookContent};
 pub use reports::models::Report;
 pub use storage::models::{Attachment, Conversation, Log, Message};
+
+use crate::storage::models::{AgentRun, AgentStep, PendingToolCall, RunArtifact};
 
 // Resolve the shared MCP configuration file.
 fn mcp_config_path(app_handle: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
@@ -716,3 +719,653 @@ fn emit_error(app_handle: &AppHandle, message: &str) -> String {
 
     display_message
 }
+
+
+pub fn list_agent_runs(
+    app_handle: &AppHandle,
+    conversation_id: &str,
+) -> Result<Vec<AgentRun>, String> {
+    let db = open_conversation_db(app_handle)?;
+
+    storage::list_agent_runs(&db, conversation_id)
+        .map_err(|e| emit_error(app_handle, &format!("Could not retrieve agent runs: {e}")))
+}
+
+pub fn get_agent_run(
+    app_handle: &AppHandle,
+    run_id: &str,
+) -> Result<AgentRun, String> {
+    let db = open_conversation_db(app_handle)?;
+
+    storage::get_agent_run(&db, run_id)
+        .map_err(|e| emit_error(app_handle, &format!("Could not retrieve agent run: {e}")))
+}
+
+pub fn list_interrupted_runs(
+    app_handle: &AppHandle,
+) -> Result<Vec<AgentRun>, String> {
+    let db = open_conversation_db(app_handle)?;
+
+    storage::list_interrupted_runs(&db)
+        .map_err(|e| emit_error(app_handle, &format!("Could not retrieve interrupted runs: {e}")))
+}
+
+
+
+pub fn get_agent_steps(
+    app_handle: &AppHandle,
+    run_id: &str,
+) -> Result<Vec<AgentStep>, String> {
+    let db = open_conversation_db(app_handle)?;
+
+    storage::get_agent_steps(&db, run_id)
+        .map_err(|e| emit_error(app_handle, &format!("Could not retrieve agent steps: {e}")))
+}
+
+
+pub fn get_pending_tool_calls(
+    app_handle: &AppHandle,
+    run_id: &str,
+) -> Result<Vec<PendingToolCall>, String> {
+    let db = open_conversation_db(app_handle)?;
+
+    storage::get_pending_tool_calls(&db, run_id)
+        .map_err(|e| emit_error(app_handle, &format!("Could not retrieve pending tool calls: {e}")))
+}
+
+pub fn retry_pending_tool(
+    app_handle: &AppHandle,
+    tool_call_id: &str,
+    confirmed: bool,
+) -> Result<(), String> {
+    let db = open_conversation_db(app_handle)?;
+
+    if !confirmed {
+        return Err("User confirmation is required to retry this tool call".to_string());
+    }
+
+    storage::retry_pending_tool(&db, tool_call_id,confirmed)
+        .map_err(|e| emit_error(app_handle, &format!("Could not retry pending tool: {e}")))
+}
+
+pub fn skip_pending_tool(
+    app_handle: &AppHandle,
+    tool_call_id: &str,
+) -> Result<(), String> {
+    let db = open_conversation_db(app_handle)?;
+
+    storage::skip_pending_tool(&db, tool_call_id)
+        .map_err(|e| emit_error(app_handle, &format!("Could not skip pending tool: {e}")))
+}
+
+
+pub fn get_run_artifacts(
+    app_handle: &AppHandle,
+    run_id: &str,
+) -> Result<Vec<RunArtifact>, String> {
+    let db = open_conversation_db(app_handle)?;
+
+    storage::get_run_artifacts(&db, run_id)
+        .map_err(|e| emit_error(app_handle, &format!("Could not retrieve run artifacts: {e}")))
+}
+
+
+pub fn cancel_agent_run(
+    app_handle: &AppHandle,
+    run_id: &str,
+) -> Result<(), String> {
+    let db = open_conversation_db(app_handle)?;
+
+    storage::request_run_cancellation(&db, run_id)
+        .map_err(|e| emit_error(app_handle, &format!("Could not cancel agent run: {e}")))?;
+
+    emit_agent_event(
+        app_handle,
+        "agent:cancel_requested",
+        serde_json::json!({
+            "run_id": run_id,
+        }),
+    );
+
+    Ok(())
+}
+pub fn resume_agent_run(
+    app_handle: &AppHandle,
+    run_id: &str,
+) -> Result<(), String> {
+    let mut db:rusqlite::Connection = open_conversation_db(app_handle)?;
+
+    crate::agent::recovery::resume_agent_run(app_handle, &mut db,run_id)
+        .map_err(|e| emit_error(app_handle, &format!("Could not resume agent run: {e}")))?;
+    Ok(())
+}
+
+
+pub fn emit_agent_event<T: Serialize + Clone>(
+    app_handle: &AppHandle,
+    event: &str,
+    payload: T,
+) {
+    if let Err(error) = app_handle.emit(event, payload) {
+        eprintln!("Failed to emit {event} event: {error}");
+    }
+}
+
+pub fn emit_run_started(
+    app_handle: &AppHandle,
+    run_id: &str,
+    conversation_id: &str,
+) {
+    emit_agent_event(
+        app_handle,
+        "agent:run_started",
+        serde_json::json!({
+            "run_id": run_id,
+            "conversation_id": conversation_id,
+        }),
+    );
+}   
+
+
+pub fn emit_run_status(
+    app_handle: &AppHandle,
+    run_id: &str,
+    conversation_id: &str,
+    status: &str,
+    current_step: i64,
+) {
+    emit_agent_event(
+        app_handle,
+        "agent:run_status",
+        serde_json::json!({
+            "run_id": run_id,
+            "conversation_id": conversation_id,
+            "status": status,
+            "current_step": current_step,
+        }),
+    );
+}
+
+pub fn emit_assistant_chunk(
+    app_handle: &AppHandle,
+    run_id: &str,
+    conversation_id: &str,
+    step_id: &str,
+    content: &str,
+) {
+    emit_agent_event(
+        app_handle,
+        "agent:assistant_chunk",
+        serde_json::json!({
+            "run_id": run_id,
+            "conversation_id": conversation_id,
+            "step_id": step_id,
+            "content": content,
+        }),
+    );
+}
+
+
+pub fn emit_tool_call(
+    app_handle: &AppHandle,
+    run_id: &str,
+    step_id: &str,
+    tool_call_id: &str,
+    tool_name: &str,
+    server_name: &str,
+    arguments: &str,
+) {
+    emit_agent_event(
+        app_handle,
+        "agent:tool_call",
+        serde_json::json!({
+            "run_id": run_id,
+            "step_id": step_id,
+            "tool_call_id": tool_call_id,
+            "tool_name": tool_name,
+            "server_name": server_name,
+            "arguments": arguments,
+        }),
+    );
+}
+
+pub fn emit_tool_started(
+    app_handle: &AppHandle,
+    run_id: &str,
+    step_id: &str,
+    tool_call_id: &str,
+) {
+    emit_agent_event(
+        app_handle,
+        "agent:tool_started",
+        serde_json::json!({
+            "run_id": run_id,
+            "step_id": step_id,
+            "tool_call_id": tool_call_id,
+        }),
+    );
+}
+
+pub fn emit_tool_completed(
+    app_handle: &AppHandle,
+    run_id: &str,
+    step_id: &str,
+    tool_call_id: &str,
+    result: &str,
+) {
+    emit_agent_event(
+        app_handle,
+        "agent:tool_completed",
+        serde_json::json!({
+            "run_id": run_id,
+            "step_id": step_id,
+            "tool_call_id": tool_call_id,
+            "result": result,
+        }),
+    );
+}
+
+pub fn emit_tool_failed(
+    app_handle: &AppHandle,
+    run_id: &str,
+    step_id: &str,
+    tool_call_id: &str,
+    error: &str,
+) {
+    emit_agent_event(
+        app_handle,
+        "agent:tool_failed",
+        serde_json::json!({
+            "run_id": run_id,
+            "step_id": step_id,
+            "tool_call_id": tool_call_id,
+            "error": error,
+        }),
+    );
+}
+
+pub fn emit_needs_attention(
+    app_handle: &AppHandle,
+    run_id: &str,
+    conversation_id: &str,
+    tool_call_id: &str,
+    reason: &str,
+    retry_safety: &str,
+    retry_policy: &str,
+) {
+    emit_agent_event(
+        app_handle,
+        "agent:needs_attention",
+        serde_json::json!({
+            "run_id": run_id,
+            "conversation_id": conversation_id,
+            "tool_call_id": tool_call_id,
+            "reason": reason,
+            "retry_safety": retry_safety,
+            "retry_policy": retry_policy,
+        }),
+    );
+}
+
+pub fn emit_run_finished(
+    app_handle: &AppHandle,
+    run_id: &str,
+    conversation_id: &str,
+    status: &str,
+    error: Option<&str>,
+) {
+    let event = match status {
+        "completed" => "agent:run_completed",
+        "interrupted" => "agent:run_interrupted",
+        "failed" => "agent:run_failed",
+        "cancelled" => "agent:run_cancelled",
+        _ => "agent:run_status",
+    };
+
+    emit_agent_event(
+        app_handle,
+        event,
+        serde_json::json!({
+            "run_id": run_id,
+            "conversation_id": conversation_id,
+            "status": status,
+            "error": error,
+        }),
+    );
+}
+
+pub fn emit_context_compacted(
+    app_handle: &AppHandle,
+    run_id: &str,
+    conversation_id: &str,
+    summarized_messages: i64,
+) {
+    emit_agent_event(
+        app_handle,
+        "agent:context_compacted",
+        serde_json::json!({
+            "run_id": run_id,
+            "conversation_id": conversation_id,
+            "summarized_messages": summarized_messages,
+        }),
+    );
+}
+
+pub fn start_agent_run(
+    app_handle: &AppHandle,
+    run_id: &str,
+    conversation_id: &str,
+    trigger_type: &str,
+    provider: &str,
+    model: &str,
+    parent_run_id: Option<&str>,
+) -> Result<(), String> {
+    let mut db = open_conversation_db(app_handle)?;
+
+    storage::create_run(
+        &mut db,
+        run_id,
+        conversation_id,
+        trigger_type,
+        provider,
+        model,
+        parent_run_id,
+    )
+    .map_err(|e| emit_error(app_handle, &format!("Could not create agent run: {e}")))?;
+
+    emit_run_started(app_handle, run_id, conversation_id);
+
+    Ok(())
+}
+
+pub fn set_agent_run_status(
+    app_handle: &AppHandle,
+    run_id: &str,
+    conversation_id: &str,
+    status: &str,
+    error: Option<&str>,
+) -> Result<(), String> {
+    let db = open_conversation_db(app_handle)?;
+
+    storage::update_run_status(&db, run_id, status, error)
+        .map_err(|e| emit_error(app_handle, &format!("Could not update run status: {e}")))?;
+
+    emit_run_status(app_handle, run_id, conversation_id, status, 0);
+
+    Ok(())
+}
+
+pub fn finish_agent_run(
+    app_handle: &AppHandle,
+    run_id: &str,
+    conversation_id: &str,
+) -> Result<(), String> {
+    let mut db = open_conversation_db(app_handle)?;
+
+    storage::complete_run(&mut db, run_id, conversation_id)
+        .map_err(|e| emit_error(app_handle, &format!("Could not complete agent run: {e}")))?;
+
+    emit_run_finished(
+        app_handle,
+        run_id,
+        conversation_id,
+        "completed",
+        None,
+    );
+
+    Ok(())
+}
+
+pub fn start_agent_step(
+    app_handle: &AppHandle,
+    run_id: &str,
+    step_type: &str,
+    input: Option<&str>,
+    metadata: Option<&str>,
+) -> Result<String, String> {
+    let mut db = open_conversation_db(app_handle)?;
+
+    let step_id = storage::create_agent_step(
+        &mut db,
+        run_id,
+        step_type,
+        input,
+        metadata,
+    )
+    .map_err(|e| emit_error(app_handle, &format!("Could not create agent step: {e}")))?;
+
+    Ok(step_id)
+}
+pub fn finish_agent_step(
+    app_handle: &AppHandle,
+    run_id: &str,
+    step_id: &str,
+    status: &str,
+    output: Option<&str>,
+    error: Option<&str>,
+) -> Result<(), String> {
+    let db = open_conversation_db(app_handle)?;
+
+    storage::update_agent_step(&db, step_id, status, output, error)
+        .map_err(|e| emit_error(app_handle, &format!("Could not update agent step: {e}")))?;
+
+    emit_agent_event(
+        app_handle,
+        "agent:step_updated",
+        serde_json::json!({
+            "run_id": run_id,
+            "step_id": step_id,
+            "status": status,
+            "output": output,
+            "error": error,
+        }),
+    );
+
+    Ok(())
+}
+
+
+pub fn register_pending_tool_call(
+    app_handle: &AppHandle,
+    id: &str,
+    run_id: &str,
+    step_id: &str,
+    tool_name: &str,
+    server_name: &str,
+    arguments: &str,
+    idempotency_key: Option<&str>,
+) -> Result<(), String> {
+    let db = open_conversation_db(app_handle)?;
+
+    storage::create_pending_tool_call(
+        &db,
+        id,
+        run_id,
+        step_id,
+        tool_name,
+        server_name,
+        arguments,
+        idempotency_key,
+    )
+    .map_err(|e| emit_error(app_handle, &format!("Could not create pending tool call: {e}")))?;
+
+    emit_tool_call(
+        app_handle,
+        run_id,
+        step_id,
+        id,
+        tool_name,
+        server_name,
+        arguments,
+    );
+
+    Ok(())
+}
+
+pub fn set_pending_tool_status(
+    app_handle: &AppHandle,
+    run_id: &str,
+    step_id: &str,
+    tool_call_id: &str,
+    status: &str,
+    result: Option<&str>,
+    error: Option<&str>,
+) -> Result<(), String> {
+    let db = open_conversation_db(app_handle)?;
+
+    storage::update_pending_tool_call(
+        &db,
+        tool_call_id,
+        status,
+        result,
+        error,
+    )
+    .map_err(|e| emit_error(app_handle, &format!("Could not update tool call: {e}")))?;
+
+    match status {
+        "completed" => {
+            emit_tool_completed(
+                app_handle,
+                run_id,
+                step_id,
+                tool_call_id,
+                result.unwrap_or(""),
+            );
+        }
+        "failed" => {
+            emit_tool_failed(
+                app_handle,
+                run_id,
+                step_id,
+                tool_call_id,
+                error.unwrap_or("Tool execution failed"),
+            );
+        }
+        "running" => {
+            emit_tool_started(app_handle, run_id, step_id, tool_call_id);
+        }
+        _ => {}
+    }
+
+    Ok(())
+}
+
+pub fn retry_tool_call(
+    app_handle: &AppHandle,
+    tool_call_id: &str,
+    confirmed: bool,
+) -> Result<(), String> {
+    let db = open_conversation_db(app_handle)?;
+
+    storage::retry_pending_tool(&db, tool_call_id, confirmed)
+        .map_err(|e| emit_error(app_handle, &format!("Could not retry tool call: {e}")))?;
+
+    emit_agent_event(
+        app_handle,
+        "agent:tool_retry_requested",
+        serde_json::json!({
+            "tool_call_id": tool_call_id,
+        }),
+    );
+
+    Ok(())
+}
+
+pub fn skip_tool_call(
+    app_handle: &AppHandle,
+    tool_call_id: &str,
+) -> Result<(), String> {
+    let db = open_conversation_db(app_handle)?;
+
+    storage::skip_pending_tool(&db, tool_call_id)
+        .map_err(|e| emit_error(app_handle, &format!("Could not skip tool call: {e}")))?;
+
+    emit_agent_event(
+        app_handle,
+        "agent:tool_skipped",
+        serde_json::json!({
+            "tool_call_id": tool_call_id,
+        }),
+    );
+
+    Ok(())
+}
+
+pub fn start_tool_attempt(
+    app_handle: &AppHandle,
+    attempt_id: &str,
+    tool_call_id: &str,
+    attempt_number: i64,
+    input_snapshot: &str,
+) -> Result<(), String> {
+    let db = open_conversation_db(app_handle)?;
+
+    storage::create_tool_call_attempt(
+        &db,
+        attempt_id,
+        tool_call_id,
+        attempt_number,
+        input_snapshot,
+    )
+    .map_err(|e| emit_error(app_handle, &format!("Could not create tool attempt: {e}")))?;
+
+    emit_agent_event(
+        app_handle,
+        "agent:tool_attempt_started",
+        serde_json::json!({
+            "attempt_id": attempt_id,
+            "tool_call_id": tool_call_id,
+            "attempt_number": attempt_number,
+        }),
+    );
+
+    Ok(())
+}
+
+
+pub fn finish_tool_attempt(
+    app_handle: &AppHandle,
+    attempt_id: &str,
+    tool_call_id: &str,
+    status: &str,
+    result: Option<&str>,
+    error: Option<&str>,
+) -> Result<(), String> {
+    let db = open_conversation_db(app_handle)?;
+
+    storage::finish_tool_call_attempt(
+        &db,
+        attempt_id,
+        status,
+        result,
+        error,
+    )
+    .map_err(|e| emit_error(app_handle, &format!("Could not finish tool attempt: {e}")))?;
+
+    emit_agent_event(
+        app_handle,
+        "agent:tool_attempt_finished",
+        serde_json::json!({
+            "attempt_id": attempt_id,
+            "tool_call_id": tool_call_id,
+            "status": status,
+            "error": error,
+        }),
+    );
+
+    Ok(())
+}
+
+pub fn associate_run_input(
+    app_handle: &AppHandle,
+    run_id: &str,
+    message_id: i64,
+) -> Result<(), String> {
+    let db = open_conversation_db(app_handle)?;
+
+    storage::set_input_message(&db, run_id, message_id)
+        .map_err(|e| emit_error(app_handle, &format!("Could not associate input message: {e}")))?;
+
+    Ok(())
+}
+

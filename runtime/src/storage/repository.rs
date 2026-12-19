@@ -3,6 +3,8 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
+use crate::storage::models::{AgentRun, AgentStep, PendingToolCall, RunArtifact};
+
 use super::models::{Attachment, Conversation, Log, Message};
 
 pub fn current_timestamp() -> i64 {
@@ -1484,6 +1486,108 @@ pub fn load_history(conn: &Connection, conversation_id: &str) -> rusqlite::Resul
 // }
 
 
+pub fn increment_resume_count(
+    conn: &Connection,
+    run_id: &str,
+) -> rusqlite::Result<()> {
+    let affected = conn.execute(
+        "
+        UPDATE agent_runs
+        SET resume_count = resume_count + 1,
+            updated_at = ?1
+        WHERE id = ?2
+        ",
+        params![current_timestamp(), run_id],
+    )?;
+
+    if affected == 0 {
+        return Err(rusqlite::Error::QueryReturnedNoRows);
+    }
+
+    Ok(())
+}
+pub fn is_cancellation_requested(
+    conn: &Connection,
+    run_id: &str,
+) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "
+        SELECT cancel_requested
+        FROM agent_runs
+        WHERE id = ?1
+        ",
+        params![run_id],
+        |row| row.get(0),
+    )
+}
+
+pub fn update_execution_context(
+    conn: &Connection,
+    run_id: &str,
+    execution_context: &str,
+) -> rusqlite::Result<()> {
+    let affected = conn.execute(
+        "
+        UPDATE agent_runs
+        SET execution_context = ?1,
+            updated_at = ?2
+        WHERE id = ?3
+        ",
+        params![
+            execution_context,
+            current_timestamp(),
+            run_id
+        ],
+    )?;
+
+    if affected == 0 {
+        return Err(rusqlite::Error::QueryReturnedNoRows);
+    }
+
+    Ok(())
+}
+pub fn complete_run(
+    conn: &mut Connection,
+    run_id: &str,
+    conversation_id: &str,
+) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    let now = current_timestamp();
+
+    let affected = tx.execute(
+        "
+        UPDATE agent_runs
+        SET status = 'completed',
+            updated_at = ?1,
+            completed_at = ?1
+        WHERE id = ?2
+          AND conversation_id = ?3
+          AND status NOT IN ('completed', 'cancelled', 'failed')
+        ",
+        params![now, run_id, conversation_id],
+    )?;
+
+    if affected == 0 {
+        return Err(rusqlite::Error::QueryReturnedNoRows);
+    }
+
+    tx.execute(
+        "
+        UPDATE conversations
+        SET status = 'idle',
+            active_run_id = NULL,
+            updated_at = ?1
+        WHERE id = ?2
+          AND active_run_id = ?3
+        ",
+        params![now, conversation_id, run_id],
+    )?;
+
+    tx.commit()?;
+
+    Ok(())
+}
+
 pub fn update_run_status(
     conn: &Connection,
     run_id: &str,
@@ -1492,7 +1596,7 @@ pub fn update_run_status(
 ) -> rusqlite::Result<()> {
     let now = current_timestamp();
 
-    conn.execute(
+    let affected = conn.execute(
         "
         UPDATE agent_runs
         SET status = ?1,
@@ -1513,91 +1617,9 @@ pub fn update_run_status(
         params![status, error, now, run_id],
     )?;
 
-    Ok(())
-}
-
-pub fn increment_resume_count(
-    conn: &Connection,
-    run_id: &str,
-) -> rusqlite::Result<()> {
-    conn.execute(
-        "
-        UPDATE agent_runs
-        SET resume_count = resume_count + 1,
-            status = 'running',
-            updated_at = ?1
-        WHERE id = ?2
-        ",
-        params![current_timestamp(), run_id],
-    )?;
-
-    Ok(())
-}
-
-pub fn request_run_cancellation(
-    conn: &Connection,
-    run_id: &str,
-) -> rusqlite::Result<()> {
-    conn.execute(
-        "
-        UPDATE agent_runs
-        SET cancel_requested = 1,
-            updated_at = ?1
-        WHERE id = ?2
-        ",
-        params![current_timestamp(), run_id],
-    )?;
-
-    Ok(())
-}
-
-pub fn is_cancellation_requested(
-    conn: &Connection,
-    run_id: &str,
-) -> rusqlite::Result<bool> {
-    conn.query_row(
-        "
-        SELECT cancel_requested
-        FROM agent_runs
-        WHERE id = ?1
-        ",
-        params![run_id],
-        |row| row.get(0),
-    )
-}
-
-pub fn complete_run(
-    conn: &mut Connection,
-    run_id: &str,
-    conversation_id: &str,
-) -> rusqlite::Result<()> {
-    let tx = conn.transaction()?;
-    let now = current_timestamp();
-
-    tx.execute(
-        "
-        UPDATE agent_runs
-        SET status = 'completed',
-            updated_at = ?1,
-            completed_at = ?1
-        WHERE id = ?2
-        ",
-        params![now, run_id],
-    )?;
-
-    tx.execute(
-        "
-        UPDATE conversations
-        SET status = 'idle',
-            active_run_id = NULL,
-            updated_at = ?1
-        WHERE id = ?2
-          AND active_run_id = ?3
-        ",
-        params![now, conversation_id, run_id],
-    )?;
-
-    tx.commit()?;
+    if affected == 0 {
+        return Err(rusqlite::Error::QueryReturnedNoRows);
+    }
 
     Ok(())
 }
@@ -1655,7 +1677,6 @@ pub fn create_agent_step(
 
     Ok(id)
 }
-
 pub fn update_agent_step(
     conn: &Connection,
     step_id: &str,
@@ -1665,7 +1686,7 @@ pub fn update_agent_step(
 ) -> rusqlite::Result<()> {
     let now = current_timestamp();
 
-    conn.execute(
+    let affected = conn.execute(
         "
         UPDATE agent_steps
         SET status = ?1,
@@ -1682,9 +1703,12 @@ pub fn update_agent_step(
         params![status, output, error, now, step_id],
     )?;
 
+    if affected == 0 {
+        return Err(rusqlite::Error::QueryReturnedNoRows);
+    }
+
     Ok(())
 }
-
 pub fn get_incomplete_steps(
     conn: &Connection,
     run_id: &str,
@@ -1760,7 +1784,6 @@ pub fn create_pending_tool_call(
 
     Ok(())
 }
-
 pub fn update_pending_tool_call(
     conn: &Connection,
     tool_call_id: &str,
@@ -1770,7 +1793,7 @@ pub fn update_pending_tool_call(
 ) -> rusqlite::Result<()> {
     let now = current_timestamp();
 
-    conn.execute(
+    let affected = conn.execute(
         "
         UPDATE pending_tool_calls
         SET status = ?1,
@@ -1784,18 +1807,15 @@ pub fn update_pending_tool_call(
             END
         WHERE id = ?5
         ",
-        params![
-            status,
-            result,
-            error,
-            now,
-            tool_call_id
-        ],
+        params![status, result, error, now, tool_call_id],
     )?;
+
+    if affected == 0 {
+        return Err(rusqlite::Error::QueryReturnedNoRows);
+    }
 
     Ok(())
 }
-
 pub fn get_unresolved_tool_calls(
     conn: &Connection,
     run_id: &str,
@@ -1868,7 +1888,6 @@ pub fn create_tool_call_attempt(
 
     Ok(())
 }
-
 pub fn finish_tool_call_attempt(
     conn: &Connection,
     attempt_id: &str,
@@ -1878,7 +1897,7 @@ pub fn finish_tool_call_attempt(
 ) -> rusqlite::Result<()> {
     let now = current_timestamp();
 
-    conn.execute(
+    let affected = conn.execute(
         "
         UPDATE tool_call_attempts
         SET status = ?1,
@@ -1886,19 +1905,17 @@ pub fn finish_tool_call_attempt(
             error = ?3,
             completed_at = ?4
         WHERE id = ?5
+          AND status = 'running'
         ",
-        params![
-            status,
-            result,
-            error,
-            now,
-            attempt_id
-        ],
+        params![status, result, error, now, attempt_id],
     )?;
+
+    if affected == 0 {
+        return Err(rusqlite::Error::QueryReturnedNoRows);
+    }
 
     Ok(())
 }
-
 pub fn create_run(
     conn: &mut Connection,
     run_id: &str,
@@ -1942,29 +1959,27 @@ pub fn create_run(
 
     Ok(())
 }
-
 pub fn set_input_message(
     conn: &Connection,
     run_id: &str,
     message_id: i64,
 ) -> rusqlite::Result<()> {
-    conn.execute(
+    let affected = conn.execute(
         "
         UPDATE agent_runs
         SET input_message_id = ?1,
             updated_at = ?2
         WHERE id = ?3
         ",
-        params![
-            message_id,
-            crate::storage::current_timestamp(),
-            run_id,
-        ],
+        params![message_id, current_timestamp(), run_id],
     )?;
+
+    if affected == 0 {
+        return Err(rusqlite::Error::QueryReturnedNoRows);
+    }
 
     Ok(())
 }
-
 pub fn save_message_attachments(
     conn: &Connection,
     message_id: i64,
@@ -2007,3 +2022,394 @@ pub fn save_message_attachments(
 
 
 // Eventually combine create_run(), save_message(), save_message_attachments(), and set_input_message() into one transaction. This prevents a crash from leaving a run without its input message or vice versa.
+
+pub fn list_agent_runs(
+    conn: &Connection,
+    conversation_id: &str,
+) -> rusqlite::Result<Vec<AgentRun>> {
+    let mut stmt = conn.prepare(
+        "
+        SELECT
+            id, conversation_id, parent_run_id,
+            trigger_type, status,
+            provider, model, input_message_id,
+            current_step, checkpoint_step_id,
+            resume_count, cancel_requested,
+            execution_context, error,
+            started_at, updated_at, completed_at, created_at
+        FROM agent_runs
+        WHERE conversation_id = ?1
+        ORDER BY created_at DESC
+        ",
+    )?;
+
+    let rows = stmt.query_map([conversation_id], |row| {
+        Ok(AgentRun {
+            id: row.get(0)?,
+            conversation_id: row.get(1)?,
+            parent_run_id: row.get(2)?,
+            trigger_type: row.get(3)?,
+            status: row.get(4)?,
+            provider: row.get(5)?,
+            model: row.get(6)?,
+            input_message_id: row.get(7)?,
+            current_step: row.get(8)?,
+            checkpoint_step_id: row.get(9)?,
+            resume_count: row.get(10)?,
+            cancel_requested: row.get(11)?,
+            execution_context: row.get(12)?,
+            error: row.get(13)?,
+            started_at: row.get(14)?,
+            updated_at: row.get(15)?,
+            completed_at: row.get(16)?,
+            created_at: row.get(17)?,
+        })
+    })?;
+
+    rows.collect()
+}
+
+
+pub fn get_agent_run(
+    conn: &Connection,
+    run_id: &str,
+) -> rusqlite::Result<AgentRun> {
+    conn.query_row(
+        "
+        SELECT
+            id, conversation_id, parent_run_id,
+            trigger_type, status,
+            provider, model, input_message_id,
+            current_step, checkpoint_step_id,
+            resume_count, cancel_requested,
+            execution_context, error,
+            started_at, updated_at, completed_at, created_at
+        FROM agent_runs
+        WHERE id = ?1
+        ",
+        [run_id],
+        |row| {
+            Ok(AgentRun {
+                id: row.get(0)?,
+                conversation_id: row.get(1)?,
+                parent_run_id: row.get(2)?,
+                trigger_type: row.get(3)?,
+                status: row.get(4)?,
+                provider: row.get(5)?,
+                model: row.get(6)?,
+                input_message_id: row.get(7)?,
+                current_step: row.get(8)?,
+                checkpoint_step_id: row.get(9)?,
+                resume_count: row.get(10)?,
+                cancel_requested: row.get(11)?,
+                execution_context: row.get(12)?,
+                error: row.get(13)?,
+                started_at: row.get(14)?,
+                updated_at: row.get(15)?,
+                completed_at: row.get(16)?,
+                created_at: row.get(17)?,
+            })
+        },
+    )
+}
+
+pub fn list_interrupted_runs(
+    conn: &Connection,
+) -> rusqlite::Result<Vec<AgentRun>> {
+    let mut stmt = conn.prepare(
+        "
+        SELECT
+            id, conversation_id, parent_run_id,
+            trigger_type, status,
+            provider, model, input_message_id,
+            current_step, checkpoint_step_id,
+            resume_count, cancel_requested,
+            execution_context, error,
+            started_at, updated_at, completed_at, created_at
+        FROM agent_runs
+        WHERE status IN ('interrupted', 'needs_attention')
+        ORDER BY updated_at DESC
+        ",
+    )?;
+
+    let rows = stmt.query_map([], |row| {
+        Ok(AgentRun {
+            id: row.get(0)?,
+            conversation_id: row.get(1)?,
+            parent_run_id: row.get(2)?,
+            trigger_type: row.get(3)?,
+            status: row.get(4)?,
+            provider: row.get(5)?,
+            model: row.get(6)?,
+            input_message_id: row.get(7)?,
+            current_step: row.get(8)?,
+            checkpoint_step_id: row.get(9)?,
+            resume_count: row.get(10)?,
+            cancel_requested: row.get(11)?,
+            execution_context: row.get(12)?,
+            error: row.get(13)?,
+            started_at: row.get(14)?,
+            updated_at: row.get(15)?,
+            completed_at: row.get(16)?,
+            created_at: row.get(17)?,
+        })
+    })?;
+
+    rows.collect()
+}
+
+pub fn request_run_cancellation(
+    conn: &Connection,
+    run_id: &str,
+) -> rusqlite::Result<()> {
+    let affected = conn.execute(
+        "
+        UPDATE agent_runs
+        SET
+            cancel_requested = 1,
+            updated_at = ?1
+        WHERE id = ?2
+          AND status IN (
+              'queued',
+              'running',
+              'waiting_for_tool',
+              'needs_attention'
+          )
+        ",
+        params![current_timestamp(), run_id],
+    )?;
+
+    if affected == 0 {
+        return Err(rusqlite::Error::QueryReturnedNoRows);
+    }
+
+    Ok(())
+}
+
+
+pub fn get_agent_steps(
+    conn: &Connection,
+    run_id: &str,
+) -> rusqlite::Result<Vec<AgentStep>> {
+    let mut stmt = conn.prepare(
+        "
+        SELECT
+            id, run_id, sequence_number,
+            step_type, status,
+            input, output,
+            retry_count, idempotency_key,
+            error, metadata,
+            started_at, completed_at,
+            created_at, updated_at
+        FROM agent_steps
+        WHERE run_id = ?1
+        ORDER BY sequence_number ASC
+        ",
+    )?;
+
+    let rows = stmt.query_map([run_id], |row| {
+        Ok(AgentStep {
+            id: row.get(0)?,
+            run_id: row.get(1)?,
+            sequence_number: row.get(2)?,
+            step_type: row.get(3)?,
+            status: row.get(4)?,
+            input: row.get(5)?,
+            output: row.get(6)?,
+            retry_count: row.get(7)?,
+            idempotency_key: row.get(8)?,
+            error: row.get(9)?,
+            metadata: row.get(10)?,
+            started_at: row.get(11)?,
+            completed_at: row.get(12)?,
+            created_at: row.get(13)?,
+            updated_at: row.get(14)?,
+        })
+    })?;
+
+    rows.collect()
+}
+
+pub fn get_pending_tool_calls(
+    conn: &Connection,
+    run_id: &str,
+) -> rusqlite::Result<Vec<PendingToolCall>> {
+    let mut stmt = conn.prepare(
+        "
+        SELECT
+            id, run_id, step_id,
+            tool_name, server_name,
+            arguments, status,
+            retry_safety, retry_policy,
+            idempotency_key,
+            lease_owner, lease_expires_at,
+            verification_status,
+            result, error,
+            attempt_count,
+            started_at, last_attempt_at, completed_at,
+            created_at, updated_at
+        FROM pending_tool_calls
+        WHERE run_id = ?1
+          AND status IN ('pending', 'running', 'failed', 'unknown')
+        ORDER BY created_at ASC
+        ",
+    )?;
+
+    let rows = stmt.query_map([run_id], |row| {
+        Ok(PendingToolCall {
+            id: row.get(0)?,
+            run_id: row.get(1)?,
+            step_id: row.get(2)?,
+            tool_name: row.get(3)?,
+            server_name: row.get(4)?,
+            arguments: row.get(5)?,
+            status: row.get(6)?,
+            retry_safety: row.get(7)?,
+            retry_policy: row.get(8)?,
+            idempotency_key: row.get(9)?,
+            lease_owner: row.get(10)?,
+            lease_expires_at: row.get(11)?,
+            verification_status: row.get(12)?,
+            result: row.get(13)?,
+            error: row.get(14)?,
+            attempt_count: row.get(15)?,
+            started_at: row.get(16)?,
+            last_attempt_at: row.get(17)?,
+            completed_at: row.get(18)?,
+            created_at: row.get(19)?,
+            updated_at: row.get(20)?,
+        })
+    })?;
+
+    rows.collect()
+}
+
+pub fn retry_pending_tool(
+    conn: &Connection,
+    tool_call_id: &str,
+    confirmed: bool,
+) -> rusqlite::Result<()> {
+    let (status, retry_safety, retry_policy, verification_status): (
+        String,
+        String,
+        String,
+        String,
+    ) = conn.query_row(
+        "
+        SELECT status, retry_safety, retry_policy, verification_status
+        FROM pending_tool_calls
+        WHERE id = ?1
+        ",
+        [tool_call_id],
+        |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+            ))
+        },
+    )?;
+
+    if status != "failed" && status != "unknown" {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+
+    if retry_policy == "never" || retry_safety == "unsafe" {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+
+    if retry_safety == "requires_confirmation" && !confirmed {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+
+    // An unknown outcome must be verified before retrying,
+    // otherwise the original operation could execute twice.
+    if status == "unknown" && verification_status != "missing" {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+
+    let affected = conn.execute(
+        "
+        UPDATE pending_tool_calls
+        SET
+            status = 'pending',
+            error = NULL,
+            lease_owner = NULL,
+            lease_expires_at = NULL,
+            updated_at = CAST(strftime('%s', 'now') AS INTEGER)
+        WHERE id = ?1
+          AND status IN ('failed', 'unknown')
+        ",
+        [tool_call_id],
+    )?;
+
+    if affected == 0 {
+        return Err(rusqlite::Error::QueryReturnedNoRows);
+    }
+
+    Ok(())
+}
+
+pub fn skip_pending_tool(
+    conn: &Connection,
+    tool_call_id: &str,
+) -> rusqlite::Result<()> {
+    let affected = conn.execute(
+        "
+        UPDATE pending_tool_calls
+        SET
+            status = 'skipped',
+            lease_owner = NULL,
+            lease_expires_at = NULL,
+            updated_at = CAST(strftime('%s', 'now') AS INTEGER)
+        WHERE id = ?1
+          AND status IN ('pending', 'failed', 'unknown')
+        ",
+        [tool_call_id],
+    )?;
+
+    if affected == 0 {
+        return Err(rusqlite::Error::QueryReturnedNoRows);
+    }
+
+    Ok(())
+}
+
+pub fn get_run_artifacts(
+    conn: &Connection,
+    run_id: &str,
+) -> rusqlite::Result<Vec<RunArtifact>> {
+    let mut stmt = conn.prepare(
+        "
+        SELECT
+            id, run_id, tool_call_id,
+            artifact_type, operation,
+            artifact_path, content_hash, size_bytes,
+            verification_status, metadata,
+            created_at, verified_at
+        FROM run_artifacts
+        WHERE run_id = ?1
+        ORDER BY created_at ASC
+        ",
+    )?;
+
+    let rows = stmt.query_map([run_id], |row| {
+        Ok(RunArtifact {
+            id: row.get(0)?,
+            run_id: row.get(1)?,
+            tool_call_id: row.get(2)?,
+            artifact_type: row.get(3)?,
+            operation: row.get(4)?,
+            artifact_path: row.get(5)?,
+            content_hash: row.get(6)?,
+            size_bytes: row.get(7)?,
+            verification_status: row.get(8)?,
+            metadata: row.get(9)?,
+            created_at: row.get(10)?,
+            verified_at: row.get(11)?,
+        })
+    })?;
+
+    rows.collect()
+}

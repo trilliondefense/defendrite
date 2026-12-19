@@ -4,3 +4,4 @@ pub mod token_counter;
 pub mod context;
 pub mod compaction;
 pub mod data;
+pub mod recovery;
