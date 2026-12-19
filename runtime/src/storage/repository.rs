@@ -19,7 +19,9 @@ pub fn open_db(path: &Path, key: &str) -> rusqlite::Result<Connection> {
     conn.pragma_update(None, "key", key)?;
 
     conn.pragma_update(None, "foreign_keys", "ON")?;
-
+    conn.pragma_update(None, "journal_mode", "WAL")?;
+    conn.pragma_update(None, "synchronous", "FULL")?;
+      
     // Create conversations table.
     conn.execute_batch(
         "
