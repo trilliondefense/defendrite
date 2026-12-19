@@ -14,9 +14,8 @@ pub use mcp::config::{McpConfig, McpServerConfig};
 pub use mcp::types::McpTool;
 pub use playbooks::models::{Playbook, PlaybookContent};
 pub use reports::models::Report;
-pub use storage::models::{Attachment, Conversation, Log, Message};
+pub use storage::models::{Attachment, Conversation, Log, Message,AgentRun, AgentStep, PendingToolCall, RunArtifact};
 
-use crate::storage::models::{AgentRun, AgentStep, PendingToolCall, RunArtifact};
 
 // Resolve the shared MCP configuration file.
 fn mcp_config_path(app_handle: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
