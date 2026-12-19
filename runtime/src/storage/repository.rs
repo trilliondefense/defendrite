@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::models::{Attachment, Conversation, Log, Message};
 
-fn current_timestamp() -> i64 {
+pub fn current_timestamp() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -1898,3 +1898,112 @@ pub fn finish_tool_call_attempt(
 
     Ok(())
 }
+
+pub fn create_run(
+    conn: &mut Connection,
+    run_id: &str,
+    conversation_id: &str,
+    trigger_type: &str,
+    provider: &str,
+    model: &str,
+    parent_run_id: Option<&str>,
+) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+
+    let now = current_timestamp();
+
+    tx.execute(
+        "
+        INSERT INTO agent_runs (
+            id,
+            conversation_id,
+            parent_run_id,
+            trigger_type,
+            status,
+            provider,
+            model,
+            created_at,
+            updated_at
+        )
+        VALUES (?1, ?2, ?3, ?4, 'queued', ?5, ?6, ?7, ?7)
+        ",
+        params![
+            run_id,
+            conversation_id,
+            parent_run_id,
+            trigger_type,
+            provider,
+            model,
+            now,
+        ],
+    )?;
+
+    tx.commit()?;
+
+    Ok(())
+}
+
+pub fn set_input_message(
+    conn: &Connection,
+    run_id: &str,
+    message_id: i64,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "
+        UPDATE agent_runs
+        SET input_message_id = ?1,
+            updated_at = ?2
+        WHERE id = ?3
+        ",
+        params![
+            message_id,
+            crate::storage::current_timestamp(),
+            run_id,
+        ],
+    )?;
+
+    Ok(())
+}
+
+pub fn save_message_attachments(
+    conn: &Connection,
+    message_id: i64,
+    attachments: &[Attachment],
+) -> rusqlite::Result<()> {
+    let tx = conn.unchecked_transaction()?;
+
+    let now = crate::storage::current_timestamp();
+
+    for attachment in attachments {
+        tx.execute(
+            "
+            INSERT INTO message_attachments (
+                id,
+                message_id,
+                name,
+                path,
+                size,
+                mime_type,
+                created_at
+            )
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            ",
+            params![
+                attachment.id,
+                message_id,
+                attachment.name,
+                attachment.path,
+                attachment.size,
+                attachment.mime_type,
+                now,
+            ],
+        )?;
+    }
+
+    tx.commit()?;
+
+    Ok(())
+}
+
+
+// Eventually combine create_run(), save_message(), save_message_attachments(), and set_input_message() into one transaction. This prevents a crash from leaving a run without its input message or vice versa.

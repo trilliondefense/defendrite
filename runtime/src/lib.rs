@@ -505,71 +505,206 @@ pub async fn handle_agent_request(
         .map(|s| s.trim().to_owned()) // or filter before to_owned if you want original whitespace
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "google".to_string());
-    let (context_summary, summarized_messages) =
-        match storage::get_context_summary(&db, conversation_id) {
-            Ok(summary) => summary,
+
+
+        // Load existing context summary.
+        let (context_summary, summarized_messages) =
+            match storage::get_context_summary(&db, conversation_id) {
+                Ok(summary) => summary,
+
+                Err(error) => {
+                    eprintln!("Failed to load conversation context: {error}");
+
+                    return emit_error(
+                        app_handle,
+                        "Could not load conversation context.",
+                    );
+                }
+            };
+
+        // Create agent run.
+        let run_id = uuid::Uuid::new_v4().to_string();
+
+        if let Err(error) = storage::create_run(
+            &mut db,
+            &run_id,
+            conversation_id,
+            "chat",
+            &provider,
+            &model,
+            None,
+        ) {
+            eprintln!("Failed to create agent run: {error}");
+
+            return emit_error(
+                app_handle,
+                "Could not initialize agent execution.",
+            );
+        }
+
+        // Persist user message BEFORE starting agent execution.
+        let user_message_id = match storage::save_message(
+            &db,
+            conversation_id,
+            "user",
+            prompt,
+            None,
+            None,
+        ) {
+            Ok(id) => id,
 
             Err(error) => {
-                eprintln!("Failed to load context summary: {error}");
+                eprintln!("Failed to save user message: {error}");
+
+                let _ = storage::update_run_status(
+                    &db,
+                    &run_id,
+                    "failed",
+                    Some("Failed to persist user message"),
+                );
 
                 return emit_error(
                     app_handle,
-                    "Could not load conversation context.",
+                    "Could not save conversation history.",
                 );
             }
         };
 
-    let result =
-        match crate::agent::r#loop::run(contents, &api_key, &model, provider, 
-    context_summary,summarized_messages,app_handle).await {
+        // Save attachments against the user message.
+        if let Err(error) = storage::save_message_attachments(
+            &db,
+            user_message_id,
+            attachments,
+        ) {
+            eprintln!("Failed to save message attachments: {error}");
+
+            let _ = storage::update_run_status(
+                &db,
+                &run_id,
+                "failed",
+                Some("Failed to persist attachments"),
+            );
+
+            return emit_error(
+                app_handle,
+                "Could not save message attachments.",
+            );
+        }
+
+        // Associate input message with agent run.
+        if let Err(error) = storage::set_input_message(
+            &db,
+            &run_id,
+            user_message_id,
+        ) {
+            eprintln!("Failed to associate input message: {error}");
+
+            return emit_error(
+                app_handle,
+                "Could not initialize agent execution.",
+            );
+        }
+
+        // Mark conversation as running.
+        if let Err(error) = db.execute(
+            "
+            UPDATE conversations
+            SET status = 'running',
+                active_run_id = ?1,
+                updated_at = ?2
+            WHERE id = ?3
+            ",
+            rusqlite::params![
+                run_id,
+                storage::current_timestamp(),
+                conversation_id
+            ],
+        ) {
+            eprintln!("Failed to update conversation status: {error}");
+
+            return emit_error(
+                app_handle,
+                "Could not initialize agent execution.",
+            );
+        }
+
+        // Release database connection before async execution.
+        drop(db);
+
+        // Execute agent.
+        let result = match crate::agent::r#loop::run(
+            contents,
+            &api_key,
+            &model,
+            provider,
+            context_summary,
+            summarized_messages,
+            app_handle,
+            &run_id,
+            conversation_id,
+        ).await {
             Ok(result) => result,
 
             Err(error) => {
                 eprintln!("Agent execution failed: {error}");
+
                 let _ = save_log(
-                    &app_handle,
+                    app_handle,
                     "Error".to_string(),
                     "Agent send message failed".to_string(),
                     error.to_string(),
                 );
+
                 return emit_error(
                     app_handle,
                     "Agent execution failed. Check application logs.",
                 );
             }
         };
-    let answer = result.answer;
-    let updated_summary = result.context_summary;
-    let summarized_messages = result.summarized_messages;
 
-    if answer.trim().is_empty() {
-        eprintln!("ProviderAgent returned no generated text.");
+        let answer = result.answer;
 
-        return emit_error(app_handle, "ProviderAgent returned an empty response.");
-    }
+        // Validate response.
+        if answer.trim().is_empty() {
+            eprintln!("Agent returned an empty response.");
 
-    if let Err(error) =
-        storage::save_exchange(&mut db, conversation_id, prompt, &answer, attachments)
-    {
-        eprintln!("Failed to save conversation exchange: {error}");
+            return emit_error(
+                app_handle,
+                "Agent returned an empty response.",
+            );
+        }
 
-        return emit_error(app_handle, "Could not save conversation history.");
-    }
-    if let Err(error) = storage::save_context_summary(
-        &db,
-        conversation_id,
-        &updated_summary,
-        summarized_messages,
-    ) {
-        eprintln!("Failed to save context summary: {error}");
+        // Save latest context summary.
+        let db = match open_conversation_db(app_handle) {
+            Ok(db) => db,
 
-        return emit_error(
-            app_handle,
-            "Could not save conversation context.",
-        );
-    }
+            Err(error) => {
+                eprintln!("Failed to reopen database: {error}");
 
-    answer
+                return emit_error(
+                    app_handle,
+                    "Could not save conversation context.",
+                );
+            }
+        };
+
+        if let Err(error) = storage::save_context_summary(
+            &db,
+            conversation_id,
+            &result.context_summary,
+            result.summarized_messages,
+        ) {
+            eprintln!("Failed to save context summary: {error}");
+
+            return emit_error(
+                app_handle,
+                "Could not save conversation context.",
+            );
+        }
+
+        // Return answer.
+        answer
+
 }
 
 fn emit_error(app_handle: &AppHandle, message: &str) -> String {
