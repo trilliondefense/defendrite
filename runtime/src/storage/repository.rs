@@ -531,6 +531,63 @@ conn.execute_batch(
 
 
     conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS evidence_sources (
+            id TEXT PRIMARY KEY,
+
+            evidence_id TEXT NOT NULL,
+
+            run_id TEXT,
+
+            artifact_id TEXT,
+
+            source_path TEXT,
+
+            source_hash TEXT,
+
+            source_type TEXT NOT NULL
+                CHECK (
+                    source_type IN (
+                        'file',
+                        'tool_output',
+                        'agent_finding',
+                        'manual',
+                        'other'
+                    )
+                ),
+
+            created_at INTEGER NOT NULL,
+
+            FOREIGN KEY (evidence_id)
+                REFERENCES global_evidence(id)
+                ON DELETE CASCADE,
+
+            FOREIGN KEY (run_id)
+                REFERENCES agent_runs(id)
+                ON DELETE SET NULL,
+
+            FOREIGN KEY (artifact_id)
+                REFERENCES run_artifacts(id)
+                ON DELETE SET NULL
+        );
+
+    ",
+    )?;
+
+
+    conn.execute_batch(
+        "
+        CREATE INDEX IF NOT EXISTS idx_evidence_sources_evidence
+        ON evidence_sources(evidence_id);
+
+        CREATE INDEX IF NOT EXISTS idx_evidence_sources_run
+        ON evidence_sources(run_id);
+
+        CREATE INDEX IF NOT EXISTS idx_evidence_sources_hash
+        ON evidence_sources(source_hash);
+    ",
+    )?;
+
+    conn.execute_batch(
         "
     CREATE TABLE IF NOT EXISTS logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
