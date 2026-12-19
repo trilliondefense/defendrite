@@ -157,6 +157,61 @@ pub fn open_db(path: &Path, key: &str) -> rusqlite::Result<Connection> {
     ",
 )?;
 
+conn.execute_batch(
+    "
+    CREATE TABLE IF NOT EXISTS agent_steps (
+        id TEXT PRIMARY KEY,
+
+        run_id TEXT NOT NULL,
+
+        sequence_number INTEGER NOT NULL,
+
+        step_type TEXT NOT NULL
+            CHECK (
+                step_type IN (
+                    'llm_request',
+                    'assistant_response',
+                    'tool_call',
+                    'tool_result',
+                    'context_compaction'
+                )
+            ),
+
+        status TEXT NOT NULL DEFAULT 'pending'
+            CHECK (
+                status IN (
+                    'pending',
+                    'running',
+                    'completed',
+                    'interrupted',
+                    'failed'
+                )
+            ),
+
+        input TEXT,
+        output TEXT,
+
+        started_at INTEGER,
+        completed_at INTEGER,
+
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+
+        FOREIGN KEY (run_id)
+            REFERENCES agent_runs(id)
+            ON DELETE CASCADE,
+
+        UNIQUE (run_id, sequence_number)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_agent_steps_run
+        ON agent_steps(run_id, sequence_number);
+
+    CREATE INDEX IF NOT EXISTS idx_agent_steps_status
+        ON agent_steps(status);
+    ",
+)?;
+
     conn.execute_batch(
         "
     CREATE TABLE IF NOT EXISTS logs (
