@@ -388,6 +388,89 @@ conn.execute_batch(
     )?;
 
 
+    conn.execute_batch(
+        "
+        CREATE TABLE IF NOT EXISTS run_artifacts (
+            id TEXT PRIMARY KEY,
+
+            run_id TEXT NOT NULL,
+
+            tool_call_id TEXT,
+
+            artifact_type TEXT NOT NULL
+                CHECK (
+                    artifact_type IN (
+                        'file',
+                        'directory',
+                        'report',
+                        'finding',
+                        'other'
+                    )
+                ),
+
+            operation TEXT NOT NULL
+                CHECK (
+                    operation IN (
+                        'read',
+                        'created',
+                        'modified',
+                        'deleted'
+                    )
+                ),
+
+            artifact_path TEXT,
+
+            content_hash TEXT,
+
+            size_bytes INTEGER,
+
+            verification_status TEXT NOT NULL DEFAULT 'unverified'
+                CHECK (
+                    verification_status IN (
+                        'unverified',
+                        'verified',
+                        'missing',
+                        'modified',
+                        'stale'
+                    )
+                ),
+
+            metadata TEXT,
+
+            created_at INTEGER NOT NULL,
+            verified_at INTEGER,
+
+            FOREIGN KEY (run_id)
+                REFERENCES agent_runs(id)
+                ON DELETE CASCADE,
+
+            FOREIGN KEY (tool_call_id)
+                REFERENCES pending_tool_calls(id)
+                ON DELETE SET NULL
+        );
+
+    ",
+    )?;
+
+
+    conn.execute_batch(
+        "
+        
+        CREATE INDEX IF NOT EXISTS idx_run_artifacts_run
+           ON run_artifacts(run_id);   
+
+        CREATE INDEX IF NOT EXISTS idx_run_artifacts_hash
+          ON run_artifacts(content_hash);
+
+        CREATE INDEX IF NOT EXISTS idx_run_artifacts_tool
+           ON run_artifacts(tool_call_id);
+
+        CREATE INDEX IF NOT EXISTS idx_run_artifacts_status
+           ON run_artifacts(verification_status);
+    ",
+    )?;
+
+
 
     conn.execute_batch(
         "
