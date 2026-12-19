@@ -84,6 +84,80 @@ pub fn open_db(path: &Path, key: &str) -> rusqlite::Result<Connection> {
     )?;
 
     conn.execute_batch(
+    "
+    CREATE TABLE IF NOT EXISTS agent_runs (
+        id TEXT PRIMARY KEY,
+
+        conversation_id TEXT NOT NULL,
+
+        parent_run_id TEXT,
+
+        trigger_type TEXT NOT NULL DEFAULT 'chat'
+            CHECK (
+                trigger_type IN (
+                    'chat',
+                    'playbook',
+                    'resume'
+                )
+            ),
+
+        status TEXT NOT NULL DEFAULT 'queued'
+            CHECK (
+                status IN (
+                    'queued',
+                    'running',
+                    'waiting_for_tool',
+                    'interrupted',
+                    'needs_attention',
+                    'failed',
+                    'completed',
+                    'cancelled'
+                )
+            ),
+
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL,
+
+        input_message_id INTEGER,
+
+        current_step INTEGER NOT NULL DEFAULT 0,
+
+        error TEXT,
+
+        started_at INTEGER,
+        updated_at INTEGER NOT NULL,
+        completed_at INTEGER,
+
+        created_at INTEGER NOT NULL,
+
+        FOREIGN KEY (conversation_id)
+            REFERENCES conversations(id)
+            ON DELETE CASCADE,
+
+        FOREIGN KEY (parent_run_id)
+            REFERENCES agent_runs(id)
+            ON DELETE SET NULL,
+
+        FOREIGN KEY (input_message_id)
+            REFERENCES messages(id)
+            ON DELETE SET NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_agent_runs_conversation
+        ON agent_runs(conversation_id);
+
+    CREATE INDEX IF NOT EXISTS idx_agent_runs_status
+        ON agent_runs(status);
+
+    CREATE INDEX IF NOT EXISTS idx_agent_runs_created
+        ON agent_runs(created_at);
+
+    CREATE INDEX IF NOT EXISTS idx_agent_runs_parent
+        ON agent_runs(parent_run_id);
+    ",
+)?;
+
+    conn.execute_batch(
         "
     CREATE TABLE IF NOT EXISTS logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
