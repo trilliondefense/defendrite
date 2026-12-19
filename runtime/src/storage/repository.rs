@@ -311,6 +311,20 @@ conn.execute_batch(
 
     conn.execute_batch(
         "
+        CREATE INDEX IF NOT EXISTS idx_tool_cache_accessed
+        ON tool_cache(last_accessed_at);
+
+        CREATE INDEX IF NOT EXISTS idx_tool_cache_expiry
+        ON tool_cache(expires_at);
+
+        CREATE INDEX IF NOT EXISTS idx_tool_cache_input
+        ON tool_cache(input_fingerprint);
+    ",
+    )?;
+
+
+    conn.execute_batch(
+        "
     CREATE TABLE IF NOT EXISTS logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         timestamp TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
