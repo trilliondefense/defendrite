@@ -345,6 +345,49 @@ conn.execute_batch(
     ",
     )?;
 
+    conn.execute_batch(
+        "
+        CREATE TABLE IF NOT EXISTS tool_call_attempts (
+            id TEXT PRIMARY KEY,
+
+            tool_call_id TEXT NOT NULL,
+
+            attempt_number INTEGER NOT NULL,
+
+            status TEXT NOT NULL DEFAULT 'running'
+                CHECK (
+                    status IN (
+                        'running',
+                        'completed',
+                        'failed',
+                        'unknown',
+                        'cancelled'
+                    )
+                ),
+
+            input_snapshot TEXT,
+
+            result TEXT,
+            error TEXT,
+
+            started_at INTEGER NOT NULL,
+            completed_at INTEGER,
+
+            created_at INTEGER NOT NULL,
+
+            FOREIGN KEY (tool_call_id)
+                REFERENCES pending_tool_calls(id)
+                ON DELETE CASCADE,
+
+            UNIQUE (tool_call_id, attempt_number)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_tool_attempts_call
+        ON tool_call_attempts(tool_call_id);
+    ",
+    )?;
+
+
 
     conn.execute_batch(
         "
