@@ -1674,3 +1674,127 @@ pub fn get_incomplete_steps(
 
     rows.collect()
 }
+
+pub fn create_pending_tool_call(
+    conn: &Connection,
+    id: &str,
+    run_id: &str,
+    step_id: &str,
+    tool_name: &str,
+    server_name: &str,
+    arguments: &str,
+    idempotency_key: Option<&str>,
+) -> rusqlite::Result<()> {
+    let now = current_timestamp();
+
+    conn.execute(
+        "
+        INSERT INTO pending_tool_calls (
+            id,
+            run_id,
+            step_id,
+            tool_name,
+            server_name,
+            arguments,
+            status,
+            retry_safety,
+            retry_policy,
+            idempotency_key,
+            created_at,
+            updated_at
+        )
+        VALUES (
+            ?1, ?2, ?3, ?4, ?5, ?6,
+            'pending',
+            'requires_confirmation',
+            'manual',
+            ?7, ?8, ?8
+        )
+        ",
+        params![
+            id,
+            run_id,
+            step_id,
+            tool_name,
+            server_name,
+            arguments,
+            idempotency_key,
+            now
+        ],
+    )?;
+
+    Ok(())
+}
+
+pub fn update_pending_tool_call(
+    conn: &Connection,
+    tool_call_id: &str,
+    status: &str,
+    result: Option<&str>,
+    error: Option<&str>,
+) -> rusqlite::Result<()> {
+    let now = current_timestamp();
+
+    conn.execute(
+        "
+        UPDATE pending_tool_calls
+        SET status = ?1,
+            result = ?2,
+            error = ?3,
+            updated_at = ?4,
+            completed_at = CASE
+                WHEN ?1 IN ('completed', 'failed', 'skipped')
+                THEN ?4
+                ELSE completed_at
+            END
+        WHERE id = ?5
+        ",
+        params![
+            status,
+            result,
+            error,
+            now,
+            tool_call_id
+        ],
+    )?;
+
+    Ok(())
+}
+
+pub fn get_unresolved_tool_calls(
+    conn: &Connection,
+    run_id: &str,
+) -> rusqlite::Result<Vec<(
+    String,
+    String,
+    String,
+    String,
+    String,
+)>> {
+    let mut stmt = conn.prepare(
+        "
+        SELECT
+            id,
+            tool_name,
+            server_name,
+            arguments,
+            status
+        FROM pending_tool_calls
+        WHERE run_id = ?1
+          AND status IN ('pending', 'running', 'unknown')
+        ORDER BY created_at ASC
+        ",
+    )?;
+
+    let rows = stmt.query_map(params![run_id], |row| {
+        Ok((
+            row.get(0)?,
+            row.get(1)?,
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+        ))
+    })?;
+
+    rows.collect()
+}
