@@ -11,18 +11,27 @@ use crate::{
     mcp::manager,
     providers::{gemini, ollama},
 };
+use std::prelude::v1::Some;
+use crate::storage::models::ToolCacheEntry;
+
 const SYSTEM_PROMPT: &str = include_str!("system_prompt.md");
 use sha2::{Digest, Sha256};
-
+use std::fmt::Write;
 fn cache_hash(value: &str) -> String {
-    format!("{:x}", Sha256::digest(value.as_bytes()))
+    let hash = Sha256::digest(value.as_bytes());
+    let mut hex = String::with_capacity(hash.len() * 2);
+    for byte in hash {
+        write!(&mut hex, "{:02x}", byte).unwrap();
+    }
+    hex
 }
 
-fn is_cacheable_tool(server: &str, tool: &str) -> bool {
+fn is_cacheable_tool(server: &str, tool: &str,is_cachable:Option<bool>) -> bool {
     // Explicit allowlist. Add only deterministic, read-only tools.
+    println!("[REMOVE] Checking is the tool is cacheable {} {} {:?}",server,tool,is_cachable);
     matches!(
         (server, tool),
-        ("filesystem", "read_file")
+        ("filesystem", "read_any_file")
     )
 }
 pub async fn run(
@@ -547,8 +556,9 @@ pub async fn run(
 
             let server_name = tool.server.clone();
 
+            let is_cachable = tool.is_cachable.clone();
+
             let tool_call_id = uuid::Uuid::new_v4().to_string();
-            let attempt_id = uuid::Uuid::new_v4().to_string();
 
             let tool_step_id;
             // 14. Persist pending tool call.
@@ -592,7 +602,7 @@ pub async fn run(
             // Tools depending on external state need a real input fingerprint.
             let input_fingerprint = args_hash.clone();
 
-            let cache_allowed = is_cacheable_tool(&server_name, &name);
+            let cache_allowed = is_cacheable_tool(&server_name, &name,is_cachable);
 
             let cached_result = if cache_allowed {
                 let db = open_conversation_db(app_handle)?;
@@ -661,7 +671,7 @@ pub async fn run(
                                 let output = body.to_string();
                                 let size_bytes = output.len() as i64;
 
-                                let entry = storage::ToolCacheEntry {
+                                let entry = ToolCacheEntry {
                                     cache_key: uuid::Uuid::new_v4().to_string(),
                                     server_name: server_name.clone(),
                                     tool_name: name.clone(),

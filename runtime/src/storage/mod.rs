@@ -10,4 +10,5 @@ pub use repository::{
     list_logs, load_history, open_db, request_run_cancellation, retry_pending_tool,
     save_context_summary, save_log, save_message, save_message_attachments, set_input_message,
     skip_pending_tool, update_agent_step, update_pending_tool_call, update_run_status,
+    save_tool_cache,get_tool_cache
 };
