@@ -73,6 +73,16 @@ pub fn open_db(path: &Path, key: &str) -> rusqlite::Result<Connection> {
         );
         ",
     )?;
+     conn.execute_batch(
+        "    
+        CREATE INDEX IF NOT EXISTS idx_messages_conversation
+            ON messages(conversation_id, id);
+
+        CREATE INDEX IF NOT EXISTS idx_messages_tool_call
+            ON messages(tool_call_id);
+        ",
+    )?;
+
     conn.execute_batch(
         "
     CREATE TABLE IF NOT EXISTS logs (
