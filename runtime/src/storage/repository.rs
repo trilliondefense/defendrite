@@ -27,8 +27,15 @@ pub fn open_db(path: &Path, key: &str) -> rusqlite::Result<Connection> {
             id TEXT PRIMARY KEY,
             title TEXT NOT NULL,
             chat_number INTEGER NOT NULL UNIQUE,
+            
             context_summary TEXT NOT NULL DEFAULT '',
             summarized_messages INTEGER NOT NULL DEFAULT 0,
+            
+            status TEXT NOT NULL DEFAULT 'idle'
+            CHECK (status IN ('idle', 'running', 'interrupted')),
+            workspace_path TEXT,
+            active_run_id TEXT,
+
             created_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL
         );
