@@ -278,6 +278,37 @@ conn.execute_batch(
     ",
 )?;
 
+
+    conn.execute_batch(
+        "
+    CREATE TABLE IF NOT EXISTS tool_cache (
+        cache_key TEXT PRIMARY KEY,
+
+        server_name TEXT NOT NULL,
+        tool_name TEXT NOT NULL,
+
+        canonical_args TEXT NOT NULL,
+        args_hash TEXT NOT NULL,
+
+        input_fingerprint TEXT NOT NULL,
+
+        tool_version TEXT,
+        processor_version TEXT,
+
+        output TEXT,
+        output_blob_path TEXT,
+
+        output_hash TEXT,
+
+        created_at INTEGER NOT NULL,
+        last_accessed_at INTEGER NOT NULL,
+        expires_at INTEGER,
+
+        size_bytes INTEGER NOT NULL DEFAULT 0
+    );
+    ",
+    )?;
+
     conn.execute_batch(
         "
     CREATE TABLE IF NOT EXISTS logs (
