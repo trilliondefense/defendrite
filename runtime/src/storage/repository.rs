@@ -1131,6 +1131,41 @@ pub fn list_active_conversations(conn: &Connection) -> rusqlite::Result<Vec<Conv
 
 //     Ok(messages)
 // }
+
+
+pub fn save_message(
+    conn: &Connection,
+    conversation_id: &str,
+    role: &str,
+    content: &str,
+    tool_calls: Option<&str>,
+    tool_call_id: Option<&str>,
+) -> rusqlite::Result<i64> {
+    conn.execute(
+        "
+        INSERT INTO messages (
+            conversation_id,
+            role,
+            content,
+            tool_calls,
+            tool_call_id,
+            created_at
+        )
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+        ",
+        params![
+            conversation_id,
+            role,
+            content,
+            tool_calls,
+            tool_call_id,
+            crate::storage::current_timestamp()
+        ],
+    )?;
+
+    Ok(conn.last_insert_rowid())
+}
+
 pub fn save_exchange(
     conn: &mut Connection,
     conversation_id: &str,
@@ -1797,4 +1832,69 @@ pub fn get_unresolved_tool_calls(
     })?;
 
     rows.collect()
+}
+
+
+pub fn create_tool_call_attempt(
+    conn: &Connection,
+    attempt_id: &str,
+    tool_call_id: &str,
+    attempt_number: i64,
+    input_snapshot: &str,
+) -> rusqlite::Result<()> {
+    let now = current_timestamp();
+
+    conn.execute(
+        "
+        INSERT INTO tool_call_attempts (
+            id,
+            tool_call_id,
+            attempt_number,
+            status,
+            input_snapshot,
+            started_at,
+            created_at
+        )
+        VALUES (?1, ?2, ?3, 'running', ?4, ?5, ?5)
+        ",
+        params![
+            attempt_id,
+            tool_call_id,
+            attempt_number,
+            input_snapshot,
+            now
+        ],
+    )?;
+
+    Ok(())
+}
+
+pub fn finish_tool_call_attempt(
+    conn: &Connection,
+    attempt_id: &str,
+    status: &str,
+    result: Option<&str>,
+    error: Option<&str>,
+) -> rusqlite::Result<()> {
+    let now = current_timestamp();
+
+    conn.execute(
+        "
+        UPDATE tool_call_attempts
+        SET status = ?1,
+            result = ?2,
+            error = ?3,
+            completed_at = ?4
+        WHERE id = ?5
+        ",
+        params![
+            status,
+            result,
+            error,
+            now,
+            attempt_id
+        ],
+    )?;
+
+    Ok(())
 }
