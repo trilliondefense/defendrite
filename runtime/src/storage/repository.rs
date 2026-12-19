@@ -1159,7 +1159,7 @@ pub fn save_message(
             content,
             tool_calls,
             tool_call_id,
-            crate::storage::current_timestamp()
+            current_timestamp()
         ],
     )?;
 
