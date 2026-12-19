@@ -1447,3 +1447,122 @@ pub fn load_history(conn: &Connection, conversation_id: &str) -> rusqlite::Resul
 
 //     Ok(())
 // }
+
+
+pub fn update_run_status(
+    conn: &Connection,
+    run_id: &str,
+    status: &str,
+    error: Option<&str>,
+) -> rusqlite::Result<()> {
+    let now = current_timestamp();
+
+    conn.execute(
+        "
+        UPDATE agent_runs
+        SET status = ?1,
+            error = ?2,
+            updated_at = ?3,
+            started_at = CASE
+                WHEN ?1 = 'running' AND started_at IS NULL
+                THEN ?3
+                ELSE started_at
+            END,
+            completed_at = CASE
+                WHEN ?1 IN ('completed', 'failed', 'cancelled')
+                THEN ?3
+                ELSE completed_at
+            END
+        WHERE id = ?4
+        ",
+        params![status, error, now, run_id],
+    )?;
+
+    Ok(())
+}
+
+pub fn increment_resume_count(
+    conn: &Connection,
+    run_id: &str,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "
+        UPDATE agent_runs
+        SET resume_count = resume_count + 1,
+            status = 'running',
+            updated_at = ?1
+        WHERE id = ?2
+        ",
+        params![current_timestamp(), run_id],
+    )?;
+
+    Ok(())
+}
+
+pub fn request_run_cancellation(
+    conn: &Connection,
+    run_id: &str,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "
+        UPDATE agent_runs
+        SET cancel_requested = 1,
+            updated_at = ?1
+        WHERE id = ?2
+        ",
+        params![current_timestamp(), run_id],
+    )?;
+
+    Ok(())
+}
+
+pub fn is_cancellation_requested(
+    conn: &Connection,
+    run_id: &str,
+) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "
+        SELECT cancel_requested
+        FROM agent_runs
+        WHERE id = ?1
+        ",
+        params![run_id],
+        |row| row.get(0),
+    )
+}
+
+pub fn complete_run(
+    conn: &mut Connection,
+    run_id: &str,
+    conversation_id: &str,
+) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    let now = current_timestamp();
+
+    tx.execute(
+        "
+        UPDATE agent_runs
+        SET status = 'completed',
+            updated_at = ?1,
+            completed_at = ?1
+        WHERE id = ?2
+        ",
+        params![now, run_id],
+    )?;
+
+    tx.execute(
+        "
+        UPDATE conversations
+        SET status = 'idle',
+            active_run_id = NULL,
+            updated_at = ?1
+        WHERE id = ?2
+          AND active_run_id = ?3
+        ",
+        params![now, conversation_id, run_id],
+    )?;
+
+    tx.commit()?;
+
+    Ok(())
+}
