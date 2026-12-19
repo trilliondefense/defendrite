@@ -474,6 +474,64 @@ conn.execute_batch(
 
     conn.execute_batch(
         "
+        CREATE TABLE IF NOT EXISTS global_evidence (
+            id TEXT PRIMARY KEY,
+
+            evidence_type TEXT NOT NULL
+                CHECK (
+                    evidence_type IN (
+                        'file',
+                        'extracted_text',
+                        'image_analysis',
+                        'observation',
+                        'finding',
+                        'summary',
+                        'other'
+                    )
+                ),
+
+            content_hash TEXT,
+
+            summary TEXT NOT NULL,
+
+            content_ref TEXT,
+
+            status TEXT NOT NULL DEFAULT 'verified'
+                CHECK (
+                    status IN (
+                        'verified',
+                        'stale',
+                        'archived'
+                    )
+                ),
+
+            metadata TEXT,
+
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+
+    ",
+    )?;
+
+
+
+    conn.execute_batch(
+        "
+        CREATE INDEX IF NOT EXISTS idx_global_evidence_hash
+        ON global_evidence(content_hash);
+
+        CREATE INDEX IF NOT EXISTS idx_global_evidence_status
+        ON global_evidence(status);
+
+        CREATE INDEX IF NOT EXISTS idx_global_evidence_type
+        ON global_evidence(evidence_type);
+    ",
+    )?;
+
+
+    conn.execute_batch(
+        "
     CREATE TABLE IF NOT EXISTS logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         timestamp TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
