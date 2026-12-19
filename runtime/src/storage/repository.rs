@@ -85,7 +85,7 @@ pub fn open_db(path: &Path, key: &str) -> rusqlite::Result<Connection> {
         ",
     )?;
 
-    conn.execute_batch(
+conn.execute_batch(
     "
     CREATE TABLE IF NOT EXISTS agent_runs (
         id TEXT PRIMARY KEY,
@@ -124,6 +124,15 @@ pub fn open_db(path: &Path, key: &str) -> rusqlite::Result<Connection> {
 
         current_step INTEGER NOT NULL DEFAULT 0,
 
+        checkpoint_step_id TEXT,
+
+        resume_count INTEGER NOT NULL DEFAULT 0,
+
+        cancel_requested INTEGER NOT NULL DEFAULT 0
+            CHECK (cancel_requested IN (0, 1)),
+
+        execution_context TEXT,
+
         error TEXT,
 
         started_at INTEGER,
@@ -156,6 +165,9 @@ pub fn open_db(path: &Path, key: &str) -> rusqlite::Result<Connection> {
 
     CREATE INDEX IF NOT EXISTS idx_agent_runs_parent
         ON agent_runs(parent_run_id);
+
+    CREATE INDEX IF NOT EXISTS idx_agent_runs_checkpoint
+        ON agent_runs(checkpoint_step_id);
     ",
 )?;
 
@@ -193,6 +205,14 @@ conn.execute_batch(
         input TEXT,
         output TEXT,
 
+        retry_count INTEGER NOT NULL DEFAULT 0,
+
+        idempotency_key TEXT,
+
+        error TEXT,
+
+        metadata TEXT,
+
         started_at INTEGER,
         completed_at INTEGER,
 
@@ -211,8 +231,12 @@ conn.execute_batch(
 
     CREATE INDEX IF NOT EXISTS idx_agent_steps_status
         ON agent_steps(status);
+
+    CREATE INDEX IF NOT EXISTS idx_agent_steps_idempotency
+        ON agent_steps(run_id, idempotency_key);
     ",
 )?;
+
 conn.execute_batch(
     "
     CREATE TABLE IF NOT EXISTS pending_tool_calls (
@@ -247,12 +271,38 @@ conn.execute_batch(
                 )
             ),
 
+        retry_policy TEXT NOT NULL DEFAULT 'manual'
+            CHECK (
+                retry_policy IN (
+                    'manual',
+                    'automatic',
+                    'never'
+                )
+            ),
+
+        idempotency_key TEXT,
+
+        lease_owner TEXT,
+        lease_expires_at INTEGER,
+
+        verification_status TEXT NOT NULL DEFAULT 'unverified'
+            CHECK (
+                verification_status IN (
+                    'unverified',
+                    'verified',
+                    'missing',
+                    'modified',
+                    'unknown'
+                )
+            ),
+
         result TEXT,
         error TEXT,
 
         attempt_count INTEGER NOT NULL DEFAULT 0,
 
         started_at INTEGER,
+        last_attempt_at INTEGER,
         completed_at INTEGER,
 
         created_at INTEGER NOT NULL,
@@ -275,8 +325,15 @@ conn.execute_batch(
 
     CREATE INDEX IF NOT EXISTS idx_tool_calls_step
         ON pending_tool_calls(step_id);
+
+    CREATE INDEX IF NOT EXISTS idx_tool_calls_lease
+        ON pending_tool_calls(status, lease_expires_at);
+
+    CREATE INDEX IF NOT EXISTS idx_tool_calls_idempotency
+        ON pending_tool_calls(idempotency_key);
     ",
 )?;
+
 
 
     conn.execute_batch(
