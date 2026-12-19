@@ -325,6 +325,29 @@ conn.execute_batch(
 
     conn.execute_batch(
         "
+        CREATE TABLE IF NOT EXISTS tool_cache_inputs (
+            id TEXT PRIMARY KEY,
+
+            cache_key TEXT NOT NULL,
+
+            input_path TEXT,
+            input_hash TEXT NOT NULL,
+
+            input_role TEXT,
+
+            FOREIGN KEY (cache_key)
+                REFERENCES tool_cache(cache_key)
+                ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_tool_cache_inputs_hash
+        ON tool_cache_inputs(input_hash);
+    ",
+    )?;
+
+
+    conn.execute_batch(
+        "
     CREATE TABLE IF NOT EXISTS logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         timestamp TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
