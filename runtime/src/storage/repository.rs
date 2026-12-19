@@ -1566,3 +1566,111 @@ pub fn complete_run(
 
     Ok(())
 }
+
+
+pub fn create_agent_step(
+    conn: &mut Connection,
+    run_id: &str,
+    step_type: &str,
+    input: Option<&str>,
+    metadata: Option<&str>,
+) -> rusqlite::Result<String> {
+    let tx = conn.transaction()?;
+
+    let sequence: i64 = tx.query_row(
+        "
+        SELECT COALESCE(MAX(sequence_number), 0) + 1
+        FROM agent_steps
+        WHERE run_id = ?1
+        ",
+        params![run_id],
+        |row| row.get(0),
+    )?;
+
+    let id = uuid::Uuid::new_v4().to_string();
+    let now = current_timestamp();
+
+    tx.execute(
+        "
+        INSERT INTO agent_steps (
+            id,
+            run_id,
+            sequence_number,
+            step_type,
+            status,
+            input,
+            metadata,
+            created_at,
+            updated_at
+        )
+        VALUES (?1, ?2, ?3, ?4, 'running', ?5, ?6, ?7, ?7)
+        ",
+        params![
+            id,
+            run_id,
+            sequence,
+            step_type,
+            input,
+            metadata,
+            now
+        ],
+    )?;
+
+    tx.commit()?;
+
+    Ok(id)
+}
+
+pub fn update_agent_step(
+    conn: &Connection,
+    step_id: &str,
+    status: &str,
+    output: Option<&str>,
+    error: Option<&str>,
+) -> rusqlite::Result<()> {
+    let now = current_timestamp();
+
+    conn.execute(
+        "
+        UPDATE agent_steps
+        SET status = ?1,
+            output = ?2,
+            error = ?3,
+            updated_at = ?4,
+            completed_at = CASE
+                WHEN ?1 IN ('completed', 'failed')
+                THEN ?4
+                ELSE completed_at
+            END
+        WHERE id = ?5
+        ",
+        params![status, output, error, now, step_id],
+    )?;
+
+    Ok(())
+}
+
+pub fn get_incomplete_steps(
+    conn: &Connection,
+    run_id: &str,
+) -> rusqlite::Result<Vec<(String, String, String)>> {
+    let mut stmt = conn.prepare(
+        "
+        SELECT id, step_type, status
+        FROM agent_steps
+        WHERE run_id = ?1
+          AND status IN ('pending', 'running', 'interrupted')
+        ORDER BY sequence_number ASC
+        ",
+    )?;
+
+    let rows = stmt.query_map(params![run_id], |row| {
+        Ok((
+            row.get(0)?,
+            row.get(1)?,
+            row.get(2)?,
+        ))
+    })?;
+
+    rows.collect()
+}
