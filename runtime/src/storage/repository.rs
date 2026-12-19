@@ -57,8 +57,14 @@ pub fn open_db(path: &Path, key: &str) -> rusqlite::Result<Connection> {
         CREATE TABLE IF NOT EXISTS messages (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             conversation_id TEXT NOT NULL,
-            role TEXT NOT NULL,
+            role TEXT NOT NULL
+                CHECK (role IN ('system', 'user', 'assistant', 'tool')),
             content TEXT NOT NULL,
+
+            tool_calls TEXT,
+            tool_call_id TEXT,
+            metadata TEXT,
+
             created_at INTEGER NOT NULL DEFAULT 0,
 
             FOREIGN KEY (conversation_id)
