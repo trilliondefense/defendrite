@@ -414,7 +414,7 @@ pub async fn run(
 
         // 11. Persist complete assistant response before tool execution.
         {
-            let mut db = open_conversation_db(app_handle)?;
+            let db = open_conversation_db(app_handle)?;
 
             let assistant_output = json!({
                 "text": response_text,
@@ -792,7 +792,7 @@ pub async fn run(
 
     // 18. Maximum iterations reached.
     {
-        let mut db = open_conversation_db(app_handle)?;
+        let db = open_conversation_db(app_handle)?;
 
         storage::update_run_status(
             &db,
