@@ -1151,105 +1151,105 @@ pub fn save_message(
     Ok(conn.last_insert_rowid())
 }
 
-pub fn save_exchange(
-    conn: &mut Connection,
-    conversation_id: &str,
-    user_content: &str,
-    model_content: &str,
-    attachments: &[Attachment],
-) -> rusqlite::Result<()> {
-    let tx = conn.transaction()?;
+// pub fn save_exchange(
+//     conn: &mut Connection,
+//     conversation_id: &str,
+//     user_content: &str,
+//     model_content: &str,
+//     attachments: &[Attachment],
+// ) -> rusqlite::Result<()> {
+//     let tx = conn.transaction()?;
 
-    let now = current_timestamp();
+//     let now = current_timestamp();
 
-    // Verify that the conversation exists.
-    let exists: bool = tx.query_row(
-        "
-        SELECT EXISTS(
-            SELECT 1
-            FROM conversations
-            WHERE id = ?1
-        )
-        ",
-        params![conversation_id],
-        |row| row.get(0),
-    )?;
+//     // Verify that the conversation exists.
+//     let exists: bool = tx.query_row(
+//         "
+//         SELECT EXISTS(
+//             SELECT 1
+//             FROM conversations
+//             WHERE id = ?1
+//         )
+//         ",
+//         params![conversation_id],
+//         |row| row.get(0),
+//     )?;
 
-    if !exists {
-        return Err(rusqlite::Error::QueryReturnedNoRows);
-    }
+//     if !exists {
+//         return Err(rusqlite::Error::QueryReturnedNoRows);
+//     }
 
-    // Save user message.
-    tx.execute(
-        "
-        INSERT INTO messages (
-            conversation_id,
-            role,
-            content,
-            created_at
-        )
-        VALUES (?1, 'user', ?2, ?3)
-        ",
-        params![conversation_id, user_content, now],
-    )?;
+//     // Save user message.
+//     tx.execute(
+//         "
+//         INSERT INTO messages (
+//             conversation_id,
+//             role,
+//             content,
+//             created_at
+//         )
+//         VALUES (?1, 'user', ?2, ?3)
+//         ",
+//         params![conversation_id, user_content, now],
+//     )?;
 
-    let user_message_id = tx.last_insert_rowid();
+//     let user_message_id = tx.last_insert_rowid();
 
-    // Save attachments belonging to the user message.
-    for attachment in attachments {
-        tx.execute(
-            "
-            INSERT INTO message_attachments (
-                id,
-                message_id,
-                name,
-                path,
-                size,
-                mime_type,
-                created_at
-            )
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-            ",
-            params![
-                attachment.id,
-                user_message_id,
-                attachment.name,
-                attachment.path,
-                attachment.size,
-                attachment.mime_type,
-                now
-            ],
-        )?;
-    }
+//     // Save attachments belonging to the user message.
+//     for attachment in attachments {
+//         tx.execute(
+//             "
+//             INSERT INTO message_attachments (
+//                 id,
+//                 message_id,
+//                 name,
+//                 path,
+//                 size,
+//                 mime_type,
+//                 created_at
+//             )
+//             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+//             ",
+//             params![
+//                 attachment.id,
+//                 user_message_id,
+//                 attachment.name,
+//                 attachment.path,
+//                 attachment.size,
+//                 attachment.mime_type,
+//                 now
+//             ],
+//         )?;
+//     }
 
-    // Save model response.
-    tx.execute(
-        "
-        INSERT INTO messages (
-            conversation_id,
-            role,
-            content,
-            created_at
-        )
-        VALUES (?1, 'model', ?2, ?3)
-        ",
-        params![conversation_id, model_content, now],
-    )?;
+//     // Save model response.
+//     tx.execute(
+//         "
+//         INSERT INTO messages (
+//             conversation_id,
+//             role,
+//             content,
+//             created_at
+//         )
+//         VALUES (?1, 'model', ?2, ?3)
+//         ",
+//         params![conversation_id, model_content, now],
+//     )?;
 
-    // Update conversation activity.
-    tx.execute(
-        "
-        UPDATE conversations
-        SET updated_at = ?1
-        WHERE id = ?2
-        ",
-        params![now, conversation_id],
-    )?;
+//     // Update conversation activity.
+//     tx.execute(
+//         "
+//         UPDATE conversations
+//         SET updated_at = ?1
+//         WHERE id = ?2
+//         ",
+//         params![now, conversation_id],
+//     )?;
 
-    tx.commit()?;
+//     tx.commit()?;
 
-    Ok(())
-}
+//     Ok(())
+// }
 pub fn delete_conversation(conn: &Connection, conversation_id: &str) -> rusqlite::Result<()> {
     conn.execute(
         "
@@ -1468,23 +1468,23 @@ pub fn load_history(conn: &Connection, conversation_id: &str) -> rusqlite::Resul
 //     Ok(())
 // }
 
-pub fn increment_resume_count(conn: &Connection, run_id: &str) -> rusqlite::Result<()> {
-    let affected = conn.execute(
-        "
-        UPDATE agent_runs
-        SET resume_count = resume_count + 1,
-            updated_at = ?1
-        WHERE id = ?2
-        ",
-        params![current_timestamp(), run_id],
-    )?;
+// pub fn increment_resume_count(conn: &Connection, run_id: &str) -> rusqlite::Result<()> {
+//     let affected = conn.execute(
+//         "
+//         UPDATE agent_runs
+//         SET resume_count = resume_count + 1,
+//             updated_at = ?1
+//         WHERE id = ?2
+//         ",
+//         params![current_timestamp(), run_id],
+//     )?;
 
-    if affected == 0 {
-        return Err(rusqlite::Error::QueryReturnedNoRows);
-    }
+//     if affected == 0 {
+//         return Err(rusqlite::Error::QueryReturnedNoRows);
+//     }
 
-    Ok(())
-}
+//     Ok(())
+// }
 pub fn is_cancellation_requested(conn: &Connection, run_id: &str) -> rusqlite::Result<bool> {
     conn.query_row(
         "
@@ -1497,27 +1497,27 @@ pub fn is_cancellation_requested(conn: &Connection, run_id: &str) -> rusqlite::R
     )
 }
 
-pub fn update_execution_context(
-    conn: &Connection,
-    run_id: &str,
-    execution_context: &str,
-) -> rusqlite::Result<()> {
-    let affected = conn.execute(
-        "
-        UPDATE agent_runs
-        SET execution_context = ?1,
-            updated_at = ?2
-        WHERE id = ?3
-        ",
-        params![execution_context, current_timestamp(), run_id],
-    )?;
+// pub fn update_execution_context(
+//     conn: &Connection,
+//     run_id: &str,
+//     execution_context: &str,
+// ) -> rusqlite::Result<()> {
+//     let affected = conn.execute(
+//         "
+//         UPDATE agent_runs
+//         SET execution_context = ?1,
+//             updated_at = ?2
+//         WHERE id = ?3
+//         ",
+//         params![execution_context, current_timestamp(), run_id],
+//     )?;
 
-    if affected == 0 {
-        return Err(rusqlite::Error::QueryReturnedNoRows);
-    }
+//     if affected == 0 {
+//         return Err(rusqlite::Error::QueryReturnedNoRows);
+//     }
 
-    Ok(())
-}
+//     Ok(())
+// }
 pub fn complete_run(
     conn: &mut Connection,
     run_id: &str,
@@ -1672,26 +1672,26 @@ pub fn update_agent_step(
 
     Ok(())
 }
-pub fn get_incomplete_steps(
-    conn: &Connection,
-    run_id: &str,
-) -> rusqlite::Result<Vec<(String, String, String)>> {
-    let mut stmt = conn.prepare(
-        "
-        SELECT id, step_type, status
-        FROM agent_steps
-        WHERE run_id = ?1
-          AND status IN ('pending', 'running', 'interrupted')
-        ORDER BY sequence_number ASC
-        ",
-    )?;
+// pub fn get_incomplete_steps(
+//     conn: &Connection,
+//     run_id: &str,
+// ) -> rusqlite::Result<Vec<(String, String, String)>> {
+//     let mut stmt = conn.prepare(
+//         "
+//         SELECT id, step_type, status
+//         FROM agent_steps
+//         WHERE run_id = ?1
+//           AND status IN ('pending', 'running', 'interrupted')
+//         ORDER BY sequence_number ASC
+//         ",
+//     )?;
 
-    let rows = stmt.query_map(params![run_id], |row| {
-        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-    })?;
+//     let rows = stmt.query_map(params![run_id], |row| {
+//         Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+//     })?;
 
-    rows.collect()
-}
+//     rows.collect()
+// }
 
 pub fn create_pending_tool_call(
     conn: &Connection,
@@ -1775,37 +1775,37 @@ pub fn update_pending_tool_call(
 
     Ok(())
 }
-pub fn get_unresolved_tool_calls(
-    conn: &Connection,
-    run_id: &str,
-) -> rusqlite::Result<Vec<(String, String, String, String, String)>> {
-    let mut stmt = conn.prepare(
-        "
-        SELECT
-            id,
-            tool_name,
-            server_name,
-            arguments,
-            status
-        FROM pending_tool_calls
-        WHERE run_id = ?1
-          AND status IN ('pending', 'running', 'unknown')
-        ORDER BY created_at ASC
-        ",
-    )?;
+// pub fn get_unresolved_tool_calls(
+//     conn: &Connection,
+//     run_id: &str,
+// ) -> rusqlite::Result<Vec<(String, String, String, String, String)>> {
+//     let mut stmt = conn.prepare(
+//         "
+//         SELECT
+//             id,
+//             tool_name,
+//             server_name,
+//             arguments,
+//             status
+//         FROM pending_tool_calls
+//         WHERE run_id = ?1
+//           AND status IN ('pending', 'running', 'unknown')
+//         ORDER BY created_at ASC
+//         ",
+//     )?;
 
-    let rows = stmt.query_map(params![run_id], |row| {
-        Ok((
-            row.get(0)?,
-            row.get(1)?,
-            row.get(2)?,
-            row.get(3)?,
-            row.get(4)?,
-        ))
-    })?;
+//     let rows = stmt.query_map(params![run_id], |row| {
+//         Ok((
+//             row.get(0)?,
+//             row.get(1)?,
+//             row.get(2)?,
+//             row.get(3)?,
+//             row.get(4)?,
+//         ))
+//     })?;
 
-    rows.collect()
-}
+//     rows.collect()
+// }
 
 pub fn create_tool_call_attempt(
     conn: &Connection,
@@ -2468,51 +2468,51 @@ pub fn save_tool_cache(conn: &Connection, entry: &ToolCacheEntry) -> rusqlite::R
     Ok(())
 }
 
-pub fn save_tool_cache_input(
-    conn: &Connection,
-    id: &str,
-    cache_key: &str,
-    input_path: Option<&str>,
-    input_hash: &str,
-    input_role: Option<&str>,
-) -> rusqlite::Result<()> {
-    conn.execute(
-        "
-        INSERT INTO tool_cache_inputs (
-            id, cache_key, input_path, input_hash, input_role
-        )
-        VALUES (?1, ?2, ?3, ?4, ?5)
-        ",
-        params![id, cache_key, input_path, input_hash, input_role],
-    )?;
+// pub fn save_tool_cache_input(
+//     conn: &Connection,
+//     id: &str,
+//     cache_key: &str,
+//     input_path: Option<&str>,
+//     input_hash: &str,
+//     input_role: Option<&str>,
+// ) -> rusqlite::Result<()> {
+//     conn.execute(
+//         "
+//         INSERT INTO tool_cache_inputs (
+//             id, cache_key, input_path, input_hash, input_role
+//         )
+//         VALUES (?1, ?2, ?3, ?4, ?5)
+//         ",
+//         params![id, cache_key, input_path, input_hash, input_role],
+//     )?;
 
-    Ok(())
-}
+//     Ok(())
+// }
 
-pub fn invalidate_tool_cache_by_input(
-    conn: &Connection,
-    input_hash: &str,
-) -> rusqlite::Result<usize> {
-    conn.execute(
-        "
-        DELETE FROM tool_cache
-        WHERE cache_key IN (
-            SELECT cache_key
-            FROM tool_cache_inputs
-            WHERE input_hash = ?1
-        )
-        ",
-        params![input_hash],
-    )
-}
+// pub fn invalidate_tool_cache_by_input(
+//     conn: &Connection,
+//     input_hash: &str,
+// ) -> rusqlite::Result<usize> {
+//     conn.execute(
+//         "
+//         DELETE FROM tool_cache
+//         WHERE cache_key IN (
+//             SELECT cache_key
+//             FROM tool_cache_inputs
+//             WHERE input_hash = ?1
+//         )
+//         ",
+//         params![input_hash],
+//     )
+// }
 
-pub fn delete_expired_tool_cache(conn: &Connection) -> rusqlite::Result<usize> {
-    conn.execute(
-        "
-        DELETE FROM tool_cache
-        WHERE expires_at IS NOT NULL
-          AND expires_at <= ?1
-        ",
-        params![current_timestamp()],
-    )
-}
+// pub fn delete_expired_tool_cache(conn: &Connection) -> rusqlite::Result<usize> {
+//     conn.execute(
+//         "
+//         DELETE FROM tool_cache
+//         WHERE expires_at IS NOT NULL
+//           AND expires_at <= ?1
+//         ",
+//         params![current_timestamp()],
+//     )
+// }

@@ -767,7 +767,7 @@ pub async fn handle_agent_request(
     // 11. Load context summary.
     let db = match open_conversation_db(app_handle) {
         Ok(db) => db,
-        Err(error) => {
+        Err(_) => {
             return emit_error(app_handle, "Could not open conversation database.");
         }
     };
@@ -775,7 +775,7 @@ pub async fn handle_agent_request(
     let (context_summary, summarized_messages) =
         match storage::get_context_summary(&db, conversation_id) {
             Ok(summary) => summary,
-            Err(error) => {
+            Err(_) => {
                 return emit_error(app_handle, "Could not load conversation context.");
             }
         };
@@ -783,7 +783,7 @@ pub async fn handle_agent_request(
     // 12. Reload history AFTER tool results have been persisted.
     let history = match storage::load_history(&db, conversation_id) {
         Ok(history) => history,
-        Err(error) => {
+        Err(_) => {
             return emit_error(app_handle, "Could not load conversation history.");
         }
     };
@@ -856,7 +856,7 @@ pub async fn handle_agent_request(
     // 15. Save latest context summary.
     let db = match open_conversation_db(app_handle) {
         Ok(db) => db,
-        Err(error) => {
+        Err(_) => {
             return emit_error(app_handle, "Could not save conversation context.");
         }
     };
