@@ -7,7 +7,6 @@ pub fn resume_agent_run(
     conn: &mut Connection,
     run_id: &str,
 ) -> Result<(), String> {
-
     // 1. Load existing run.
     let run = storage::get_agent_run(conn, run_id)
         .map_err(|e| format!("Could not retrieve agent run: {e}"))?;
@@ -17,10 +16,7 @@ pub fn resume_agent_run(
         run.status.as_str(),
         "interrupted" | "needs_attention" | "waiting_for_tool"
     ) {
-        return Err(format!(
-            "Cannot resume run with status: {}",
-            run.status
-        ));
+        return Err(format!("Cannot resume run with status: {}", run.status));
     }
 
     // 3. Check cancellation.
@@ -45,7 +41,6 @@ pub fn resume_agent_run(
     // 6. Validate tool execution states.
     for call in &tool_calls {
         match call.status.as_str() {
-
             "running" | "unknown" => {
                 return Err(format!(
                     "Tool call {} requires execution verification.",
@@ -75,8 +70,7 @@ pub fn resume_agent_run(
             status => {
                 return Err(format!(
                     "Tool call {} has unsupported status: {}",
-                    call.id,
-                    status
+                    call.id, status
                 ));
             }
         }

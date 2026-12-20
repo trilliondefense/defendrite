@@ -350,7 +350,6 @@ pub async fn handle_agent_request(
     app_handle: &AppHandle,
     existing_run_id: Option<&str>,
 ) -> String {
-
     let is_recovery = existing_run_id.is_some();
 
     // 1. Validate conversation ID.
@@ -427,11 +426,9 @@ pub async fn handle_agent_request(
             return emit_error(app_handle, "Run does not belong to this conversation.");
         }
 
-        if let Err(error) = crate::agent::recovery::resume_agent_run(
-            app_handle,
-            &mut db,
-            existing_id,
-        ) {
+        if let Err(error) =
+            crate::agent::recovery::resume_agent_run(app_handle, &mut db, existing_id)
+        {
             return emit_error(app_handle, &error);
         }
 
@@ -478,35 +475,25 @@ pub async fn handle_agent_request(
             }
         }
 
-        let user_message_id = match storage::save_message(
-            &db,
-            conversation_id,
-            "user",
-            prompt,
-            None,
-            None,
-        ) {
-            Ok(id) => id,
-            Err(error) => {
-                let _ = storage::update_run_status(
-                    &db,
-                    &run_id,
-                    "failed",
-                    Some("Failed to persist user message"),
-                );
-                return emit_error(app_handle, &format!("Could not save message: {error}"));
-            }
-        };
+        let user_message_id =
+            match storage::save_message(&db, conversation_id, "user", prompt, None, None) {
+                Ok(id) => id,
+                Err(error) => {
+                    let _ = storage::update_run_status(
+                        &db,
+                        &run_id,
+                        "failed",
+                        Some("Failed to persist user message"),
+                    );
+                    return emit_error(app_handle, &format!("Could not save message: {error}"));
+                }
+            };
 
-        if let Err(error) =
-            storage::save_message_attachments(&db, user_message_id, attachments)
-        {
+        if let Err(error) = storage::save_message_attachments(&db, user_message_id, attachments) {
             return emit_error(app_handle, &format!("Could not save attachments: {error}"));
         }
 
-        if let Err(error) =
-            storage::set_input_message(&db, &run_id, user_message_id)
-        {
+        if let Err(error) = storage::set_input_message(&db, &run_id, user_message_id) {
             return emit_error(app_handle, &format!("Could not associate input: {error}"));
         }
     }
@@ -520,11 +507,7 @@ pub async fn handle_agent_request(
             updated_at = ?2
         WHERE id = ?3
         ",
-        rusqlite::params![
-            run_id,
-            storage::current_timestamp(),
-            conversation_id
-        ],
+        rusqlite::params![run_id, storage::current_timestamp(), conversation_id],
     ) {
         return emit_error(app_handle, &format!("Conversation update failed: {error}"));
     }
@@ -562,10 +545,8 @@ pub async fn handle_agent_request(
             }
 
             // Never retry an execution whose previous outcome is uncertain.
-            if matches!(
-                call.verification_status.as_str(),
-                "unverified" | "unknown"
-            ) && call.attempt_count > 0
+            if matches!(call.verification_status.as_str(), "unverified" | "unknown")
+                && call.attempt_count > 0
             {
                 return emit_error(
                     app_handle,
@@ -583,10 +564,7 @@ pub async fn handle_agent_request(
             let args: Value = match serde_json::from_str(&call.arguments) {
                 Ok(args) => args,
                 Err(error) => {
-                    return emit_error(
-                        app_handle,
-                        &format!("Invalid tool arguments: {error}"),
-                    );
+                    return emit_error(app_handle, &format!("Invalid tool arguments: {error}"));
                 }
             };
 
@@ -642,37 +620,32 @@ pub async fn handle_agent_request(
 
             // Execute existing pending tool call.
             let tool_result = mcp_manager
-                .execute_tool(
-                    &call.server_name,
-                    &call.tool_name,
-                    args.clone(),
-                )
+                .execute_tool(&call.server_name, &call.tool_name, args.clone())
                 .await;
 
-            let (response_body, tool_status, attempt_status, error_text) =
-                match tool_result {
-                    Ok(value) => {
-                        let body = match value {
-                            Value::Object(_) => value,
-                            other => json!({ "content": other }),
-                        };
+            let (response_body, tool_status, attempt_status, error_text) = match tool_result {
+                Ok(value) => {
+                    let body = match value {
+                        Value::Object(_) => value,
+                        other => json!({ "content": other }),
+                    };
 
-                        (body, "completed", "completed", None)
-                    }
+                    (body, "completed", "completed", None)
+                }
 
-                    Err(error) => {
-                        let message = error.to_string();
+                Err(error) => {
+                    let message = error.to_string();
 
-                        eprintln!("Recovered MCP tool failed: {}", message);
+                    eprintln!("Recovered MCP tool failed: {}", message);
 
-                        (
-                            json!({ "error": message }),
-                            "failed",
-                            "failed",
-                            Some(message),
-                        )
-                    }
-                };
+                    (
+                        json!({ "error": message }),
+                        "failed",
+                        "failed",
+                        Some(message),
+                    )
+                }
+            };
 
             println!("Recovered tool result: {}", response_body);
 
@@ -744,15 +717,10 @@ pub async fn handle_agent_request(
                     None,
                     Some(&call.id),
                 ) {
-                    return emit_error(
-                        app_handle,
-                        &format!("Could not save tool result: {error}"),
-                    );
+                    return emit_error(app_handle, &format!("Could not save tool result: {error}"));
                 }
 
-                if let Err(error) =
-                    storage::update_run_status(&db, &run_id, "running", None)
-                {
+                if let Err(error) = storage::update_run_status(&db, &run_id, "running", None) {
                     return emit_error(
                         app_handle,
                         &format!("Could not update run status: {error}"),
@@ -761,7 +729,6 @@ pub async fn handle_agent_request(
             }
         }
     }
-
 
     // 11. Load context summary.
     let db = match open_conversation_db(app_handle) {
@@ -801,8 +768,7 @@ pub async fn handle_agent_request(
                 for attachment in &message.attachments {
                     text.push_str(&format!(
                         "- {} (Attachment Path: {})\n",
-                        attachment.name,
-                        attachment.path
+                        attachment.name, attachment.path
                     ));
                 }
             }
@@ -828,7 +794,8 @@ pub async fn handle_agent_request(
         &run_id,
         conversation_id,
     )
-    .await {
+    .await
+    {
         Ok(result) => result,
 
         Err(error) => {
@@ -871,7 +838,6 @@ pub async fn handle_agent_request(
 
     result.answer
 }
-
 
 fn emit_error(app_handle: &AppHandle, message: &str) -> String {
     let display_message = format!("Error: {message}");
@@ -991,22 +957,21 @@ pub fn get_recovery_info(
     app_handle: &AppHandle,
     conversation_id: &str,
 ) -> Result<Option<(String, String)>, String> {
+    let db = open_conversation_db(app_handle).map_err(|e| e.to_string())?;
 
-    let db = open_conversation_db(app_handle)
+    let run_id: Option<String> = db
+        .query_row(
+            "SELECT active_run_id FROM conversations WHERE id = ?1",
+            [conversation_id],
+            |row| row.get(0),
+        )
         .map_err(|e| e.to_string())?;
-
-    let run_id: Option<String> = db.query_row(
-        "SELECT active_run_id FROM conversations WHERE id = ?1",
-        [conversation_id],
-        |row| row.get(0),
-    ).map_err(|e| e.to_string())?;
 
     let Some(run_id) = run_id else {
         return Ok(None);
     };
 
-    let run = storage::get_agent_run(&db, &run_id)
-        .map_err(|e| e.to_string())?;
+    let run = storage::get_agent_run(&db, &run_id).map_err(|e| e.to_string())?;
 
     Ok(Some((run_id, run.status)))
 }

@@ -2335,7 +2335,6 @@ pub fn get_run_artifacts(conn: &Connection, run_id: &str) -> rusqlite::Result<Ve
     rows.collect()
 }
 
-
 pub fn get_tool_cache(
     conn: &Connection,
     server_name: &str,
@@ -2404,10 +2403,7 @@ pub fn get_tool_cache(
     }
 }
 
-pub fn save_tool_cache(
-    conn: &Connection,
-    entry: &ToolCacheEntry,
-) -> rusqlite::Result<()> {
+pub fn save_tool_cache(conn: &Connection, entry: &ToolCacheEntry) -> rusqlite::Result<()> {
     let now = current_timestamp();
 
     conn.execute(
@@ -2491,9 +2487,7 @@ pub fn invalidate_tool_cache_by_input(
     )
 }
 
-pub fn delete_expired_tool_cache(
-    conn: &Connection,
-) -> rusqlite::Result<usize> {
+pub fn delete_expired_tool_cache(conn: &Connection) -> rusqlite::Result<usize> {
     conn.execute(
         "
         DELETE FROM tool_cache

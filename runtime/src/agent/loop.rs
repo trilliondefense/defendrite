@@ -3,6 +3,7 @@ use crate::storage;
 use serde_json::{json, Value};
 use tauri::AppHandle;
 
+use crate::storage::models::ToolCacheEntry;
 use crate::{
     agent::{
         compaction::build_summary_prompt,
@@ -12,7 +13,6 @@ use crate::{
     providers::{gemini, ollama},
 };
 use std::prelude::v1::Some;
-use crate::storage::models::ToolCacheEntry;
 
 const SYSTEM_PROMPT: &str = include_str!("system_prompt.md");
 use sha2::{Digest, Sha256};
@@ -156,7 +156,7 @@ pub async fn run(
                         }]
                     })];
                     let normalized_contents = normalize_gemini_history(&summary_contents);
-                    
+
                     let response = gemini::generate(
                         &client,
                         api_key,
@@ -304,7 +304,6 @@ pub async fn run(
 
         // 10. Generate model response.
         let normalized_contents = normalize_gemini_history(&contents);
-        
 
         let generation_result = match provider.as_str() {
             "google" | "gemini" => gemini::generate(
@@ -819,11 +818,7 @@ fn normalize_gemini_history(contents: &[Value]) -> Vec<Value> {
 
         match role {
             "user" | "assistant" | "model" => {
-                let gemini_role = if role == "user" {
-                    "user"
-                } else {
-                    "model"
-                };
+                let gemini_role = if role == "user" { "user" } else { "model" };
 
                 let parts = message
                     .get("parts")
@@ -865,11 +860,7 @@ fn normalize_gemini_history(contents: &[Value]) -> Vec<Value> {
                     .and_then(|parts| parts.first())
                     .and_then(|part| part.get("text"))
                     .and_then(Value::as_str)
-                    .or_else(|| {
-                        message
-                            .get("content")
-                            .and_then(Value::as_str)
-                    });
+                    .or_else(|| message.get("content").and_then(Value::as_str));
 
                 if let Some(raw) = raw {
                     let parsed = serde_json::from_str::<Value>(raw).ok();
@@ -901,9 +892,7 @@ fn normalize_gemini_history(contents: &[Value]) -> Vec<Value> {
                                 }]
                             }));
                         } else {
-                            println!(
-                                "[GEMINI] Tool message has no function name. Skipping."
-                            );
+                            println!("[GEMINI] Tool message has no function name. Skipping.");
                         }
                     }
                 }
@@ -912,7 +901,6 @@ fn normalize_gemini_history(contents: &[Value]) -> Vec<Value> {
             _ => {}
         }
     }
-
 
     normalized
 }

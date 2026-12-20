@@ -6,5 +6,5 @@ pub struct McpTool {
     pub name: String,
     pub description: String,
     pub input_schema: Value,
-    pub is_cachable : Option<bool>
+    pub is_cachable: Option<bool>,
 }

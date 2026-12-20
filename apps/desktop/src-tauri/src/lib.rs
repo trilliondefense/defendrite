@@ -62,9 +62,14 @@ async fn ask_agent(
 
     // Send the prompt to the selected conversation.
 
-    let result =
-        runtime::handle_agent_request(&prompt, &conversation_id, &attachments[..], &app_handle,run_id.as_deref())
-            .await;
+    let result = runtime::handle_agent_request(
+        &prompt,
+        &conversation_id,
+        &attachments[..],
+        &app_handle,
+        run_id.as_deref(),
+    )
+    .await;
 
     if result.starts_with("Error:") {
         return Err(result);
