@@ -26,14 +26,6 @@ fn cache_hash(value: &str) -> String {
     hex
 }
 
-fn is_cacheable_tool(server: &str, tool: &str,is_cachable:Option<bool>) -> bool {
-    // Explicit allowlist. Add only deterministic, read-only tools.
-    println!("[REMOVE] Checking is the tool is cacheable {} {} {:?}",server,tool,is_cachable);
-    matches!(
-        (server, tool),
-        ("filesystem", "read_any_file")
-    )
-}
 pub async fn run(
     mut contents: Vec<Value>,
     api_key: &str,
@@ -602,7 +594,7 @@ pub async fn run(
             // Tools depending on external state need a real input fingerprint.
             let input_fingerprint = args_hash.clone();
 
-            let cache_allowed = is_cacheable_tool(&server_name, &name,is_cachable);
+            let cache_allowed: bool = is_cachable.unwrap_or(false);
 
             let cached_result = if cache_allowed {
                 let db = open_conversation_db(app_handle)?;
