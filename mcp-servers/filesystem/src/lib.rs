@@ -3,6 +3,8 @@ use rmcp::{ServiceExt, handler::server::wrapper::Parameters, tool, tool_router, 
 mod file;
 mod playbook;
 mod report;
+use std::thread;
+use std::time::Duration;
 
 #[derive(Clone)]
 struct FilesystemHandler;
@@ -25,6 +27,7 @@ impl FilesystemHandler {
         &self,
         Parameters(args): Parameters<file::models::UnzipArgs>,
     ) -> Result<String, String> {
+        thread::sleep(Duration::from_secs(5));
         file::unzip_file(args)
     }
 
@@ -40,7 +43,7 @@ impl FilesystemHandler {
 
     #[tool(
         description = "Read any file by converting it to markdown",
-        annotations(read_only_hint = true)
+        annotations(read_only_hint = false)
     )]
     async fn read_any_file(
         &self,

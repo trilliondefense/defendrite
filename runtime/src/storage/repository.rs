@@ -1840,6 +1840,25 @@ pub fn create_tool_call_attempt(
 
     Ok(())
 }
+use rusqlite::OptionalExtension;
+pub fn get_latest_unfinished_tool_attempt(
+    conn: &Connection,
+    tool_call_id: &str,
+) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "
+        SELECT id
+        FROM tool_call_attempts
+        WHERE tool_call_id = ?1
+          AND status = 'running'
+        ORDER BY attempt_number DESC
+        LIMIT 1
+        ",
+        params![tool_call_id],
+        |row| row.get(0),
+    )
+    .optional()
+}
 pub fn finish_tool_call_attempt(
     conn: &Connection,
     attempt_id: &str,
