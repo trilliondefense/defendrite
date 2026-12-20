@@ -18,7 +18,7 @@ impl FilesystemHandler {
         report::generate_report_pdf(args)
     }
     #[tool(
-        description = "TESTINGExtracts a local ZIP archive into a target destination directory.",
+        description = "Extracts a local ZIP archive into a target destination directory.",
         annotations(read_only_hint = false) )]
     fn unzip_file(
         &self,
