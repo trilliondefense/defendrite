@@ -27,7 +27,6 @@ impl FilesystemHandler {
         &self,
         Parameters(args): Parameters<file::models::UnzipArgs>,
     ) -> Result<String, String> {
-        thread::sleep(Duration::from_secs(5));
         file::unzip_file(args)
     }
 
