@@ -1,7 +1,7 @@
 <script lang="ts">
   import { marked } from 'marked';
   import DOMPurify from 'dompurify';
-  import type { Attachment, DraftAttachment, Message } from '#lib/utils/types.ts';
+  import type { Attachment, DraftAttachment, Message, PendingToolCall } from '#lib/utils/types.ts';
   import { convertFileSrc } from '@tauri-apps/api/core';
   import { formatFileSize } from '#lib/utils/functions.ts';
   function renderMarkdown(content: string) {
@@ -22,6 +22,11 @@
     attachments: DraftAttachment[];
     bottomElement?: HTMLDivElement;
     removeAttachment: (id: string) => void;
+    canResumeRun? : boolean;
+    isResuming?:boolean; 
+    pendingToolCalls?:PendingToolCall[];
+    handleResumeAgent: () => void;
+    
   }
 
   let {
@@ -38,6 +43,10 @@
     attachments,
     removeAttachment,
     addAttachments,
+    canResumeRun = $bindable(),
+    isResuming = $bindable(),
+    pendingToolCalls = $bindable(),
+    handleResumeAgent
   }: Props = $props();
 </script>
 
@@ -124,7 +133,33 @@
     {/each}
 
     <div bind:this={bottomElement} class="scroll-anchor"></div>
+  </div>{#if canResumeRun}
+  <div class="recovery-panel">
+    <h3>Interrupted Agent Run</h3>
+
+    {#each pendingToolCalls as tool}
+      <div class="tool-item">
+        <strong>{tool.tool_name}</strong>
+
+        <p>Server: {tool.server_name}</p>
+        <p>Status: {tool.status}</p>
+        <p>Retry policy: {tool.retry_policy}</p>
+        <p>Verification: {tool.verification_status}</p>
+
+        {#if tool.error}
+          <p class="error">{tool.error}</p>
+        {/if}
+      </div>
+    {/each}
+
+    <button
+      onclick={handleResumeAgent}
+      disabled={isResuming || isLoading}
+    >
+      Resume Agent
+    </button>
   </div>
+{/if}
 
   <footer class="conversation-footer">
     <form class="composer" onsubmit={handleSendMessage}>

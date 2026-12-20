@@ -123,6 +123,8 @@
 
     focusInput();
   }
+  async function handleResumeAgent() {
+}
 
   // --------------------------------------------------
   // GLOBAL KEYBOARD SHORTCUTS
@@ -280,6 +282,7 @@
         prompt,
         conversationId: chatId,
         attachments: messageAttachments,
+          runId: null,
       });
 
       await emit('chat-created', {});
@@ -334,6 +337,7 @@
       {messages}
       {viewportElement}
       bind:bottomElement
+      {handleResumeAgent}
     />
   {/if}
 </div>

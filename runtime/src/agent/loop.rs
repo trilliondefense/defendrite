@@ -156,7 +156,7 @@ pub async fn run(
                         }]
                     })];
                     let normalized_contents = normalize_gemini_history(&summary_contents);
-
+                    
                     let response = gemini::generate(
                         &client,
                         api_key,
@@ -304,6 +304,7 @@ pub async fn run(
 
         // 10. Generate model response.
         let normalized_contents = normalize_gemini_history(&contents);
+        
 
         let generation_result = match provider.as_str() {
             "google" | "gemini" => gemini::generate(
@@ -807,6 +808,7 @@ pub async fn run(
 
     Err("Agent exceeded maximum tool-call iterations".into())
 }
+
 fn normalize_gemini_history(contents: &[Value]) -> Vec<Value> {
     let mut normalized = Vec::new();
 
@@ -816,68 +818,94 @@ fn normalize_gemini_history(contents: &[Value]) -> Vec<Value> {
         };
 
         match role {
-            "user" => {
+            "user" | "assistant" | "model" => {
+                let gemini_role = if role == "user" {
+                    "user"
+                } else {
+                    "model"
+                };
+
                 let parts = message
                     .get("parts")
                     .and_then(Value::as_array)
                     .cloned()
                     .or_else(|| {
-                        message.get("content")
+                        message
+                            .get("content")
                             .and_then(Value::as_str)
-                            .map(|text| vec![json!({ "text": text })])
+                            .map(|text| vec![json!({"text": text})])
                     });
 
                 if let Some(parts) = parts {
-                    normalized.push(json!({
-                        "role": "user",
-                        "parts": parts
-                    }));
-                }
-            }
+                    // Remove empty text-only parts.
+                    let parts: Vec<Value> = parts
+                        .into_iter()
+                        .filter(|part| {
+                            !part
+                                .get("text")
+                                .and_then(Value::as_str)
+                                .is_some_and(|text| text.trim().is_empty())
+                        })
+                        .collect();
 
-            "assistant" | "model" => {
-                let parts = message
-                    .get("parts")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .or_else(|| {
-                        message.get("content")
-                            .and_then(Value::as_str)
-                            .map(|text| vec![json!({ "text": text })])
-                    });
-
-                if let Some(parts) = parts {
-                    normalized.push(json!({
-                        "role": "model",
-                        "parts": parts
-                    }));
+                    if !parts.is_empty() {
+                        normalized.push(json!({
+                            "role": gemini_role,
+                            "parts": parts
+                        }));
+                    }
                 }
             }
 
             "tool" => {
-                let tool_name = message
-                    .get("name")
-                    .or_else(|| message.get("tool_name"))
-                    .and_then(Value::as_str);
+                // Your actual persisted tool response is inside parts[0].text.
+                let raw = message
+                    .get("parts")
+                    .and_then(Value::as_array)
+                    .and_then(|parts| parts.first())
+                    .and_then(|part| part.get("text"))
+                    .and_then(Value::as_str)
+                    .or_else(|| {
+                        message
+                            .get("content")
+                            .and_then(Value::as_str)
+                    });
 
-                let result = message
-                    .get("content")
-                    .or_else(|| message.get("result"))
-                    .cloned()
-                    .unwrap_or(Value::Null);
+                if let Some(raw) = raw {
+                    let parsed = serde_json::from_str::<Value>(raw).ok();
 
-                if let Some(name) = tool_name {
-                    normalized.push(json!({
-                        "role": "user",
-                        "parts": [{
-                            "functionResponse": {
-                                "name": name,
-                                "response": {
-                                    "result": result
-                                }
-                            }
-                        }]
-                    }));
+                    println!("[GEMINI] Parsed tool message: {:?}", parsed);
+
+                    // IMPORTANT:
+                    // Your current persisted format contains a serialized
+                    // CallToolResult debug representation, not structured JSON.
+                    // Don't invent a function name or response structure.
+                    if let Some(data) = parsed {
+                        if let Some(name) = data
+                            .get("tool_name")
+                            .or_else(|| data.get("name"))
+                            .and_then(Value::as_str)
+                        {
+                            let result = data
+                                .get("content")
+                                .or_else(|| data.get("result"))
+                                .unwrap_or(&Value::Null);
+
+                            normalized.push(json!({
+                                "role": "user",
+                                "parts": [{
+                                    "functionResponse": {
+                                        "name": name,
+                                        "response": result
+                                    }
+                                }]
+                            }));
+                        } else {
+                            println!(
+                                "[GEMINI] Tool message has no function name. Skipping."
+                            );
+                        }
+                    }
                 }
             }
 
@@ -885,8 +913,10 @@ fn normalize_gemini_history(contents: &[Value]) -> Vec<Value> {
         }
     }
 
+
     normalized
 }
+
 /// Convert Gemini-style conversation history into Ollama messages.
 ///
 /// Handles:

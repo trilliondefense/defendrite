@@ -43,3 +43,38 @@ export interface McpTool {
   description: string;
   input_schema: unknown;
 }
+
+export interface PendingToolCall {
+  id: string;
+  run_id: string;
+  step_id: string;
+
+  tool_name: string;
+  server_name: string;
+
+  arguments: string;
+
+  status: string;
+
+  retry_safety: string;
+  retry_policy: string;
+
+  idempotency_key: string | null;
+
+  lease_owner: string | null;
+  lease_expires_at: number | null;
+
+  verification_status: string;
+
+  result: string | null;
+  error: string | null;
+
+  attempt_count: number;
+
+  started_at: number | null;
+  last_attempt_at: number | null;
+  completed_at: number | null;
+
+  created_at: number;
+  updated_at: number;
+}

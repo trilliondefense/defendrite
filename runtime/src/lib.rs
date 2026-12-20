@@ -348,15 +348,17 @@ pub async fn handle_agent_request(
     conversation_id: &str,
     attachments: &[Attachment],
     app_handle: &AppHandle,
+    existing_run_id: Option<&str>,
 ) -> String {
-    // 1. Validate conversation ID.
 
+    let is_recovery = existing_run_id.is_some();
+
+    // 1. Validate conversation ID.
     if conversation_id.trim().is_empty() {
         return emit_error(app_handle, "A valid conversation ID is required.");
     }
 
-    // 2. Open the encrypted conversation database.
-
+    // 2. Open database.
     let mut db = match open_conversation_db(app_handle) {
         Ok(db) => db,
         Err(error) => {
@@ -365,25 +367,20 @@ pub async fn handle_agent_request(
         }
     };
 
-    // 3. Verify that the requested conversation exists.
-
+    // 3. Verify conversation.
     let conversations = match storage::list_conversations(&db) {
-        Ok(conversations) => conversations,
+        Ok(value) => value,
         Err(error) => {
             eprintln!("Could not retrieve conversations: {error}");
             return emit_error(app_handle, "Could not retrieve conversations.");
         }
     };
 
-    if !conversations
-        .iter()
-        .any(|conversation| conversation.id == conversation_id)
-    {
+    if !conversations.iter().any(|c| c.id == conversation_id) {
         return emit_error(app_handle, "The requested conversation does not exist.");
     }
 
-    // 4. Read application settings.
-
+    // 4. Read settings.
     let store = match app_handle.store("settings.json") {
         Ok(store) => store,
         Err(error) => {
@@ -394,66 +391,406 @@ pub async fn handle_agent_request(
         }
     };
 
-    // 5. Retrieve ProviderAgent API key.
-
+    // 5. API key.
     let api_key = match store.get("HARNESS_MODEL_API_KEY") {
         Some(value) => match value.get("value").and_then(|v| v.as_str()) {
             Some(key) if !key.trim().is_empty() => key.to_string(),
-            _ => {
+            _ => return emit_error(app_handle, "API key is empty."),
+        },
+        None => return emit_error(app_handle, "API key is missing."),
+    };
+
+    // 6. Configured provider and model.
+    let configured_model = store
+        .get("HARNESS_MODEL_NAME")
+        .and_then(|v| v.get("value").and_then(|v| v.as_str()).map(str::to_owned))
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "ProviderAgent-1.5-flash".to_string());
+
+    let configured_provider = store
+        .get("AGENT_PROVIDER")
+        .and_then(|v| v.get("value").and_then(|v| v.as_str()).map(str::to_owned))
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "google".to_string());
+
+    // 7. Determine run.
+    let (run_id, provider, model) = if let Some(existing_id) = existing_run_id {
+        let run = match storage::get_agent_run(&db, existing_id) {
+            Ok(run) => run,
+            Err(error) => {
+                return emit_error(app_handle, &format!("Could not retrieve run: {error}"));
+            }
+        };
+
+        if run.conversation_id != conversation_id {
+            return emit_error(app_handle, "Run does not belong to this conversation.");
+        }
+
+        if let Err(error) = crate::agent::recovery::resume_agent_run(
+            app_handle,
+            &mut db,
+            existing_id,
+        ) {
+            return emit_error(app_handle, &error);
+        }
+
+        (
+            existing_id.to_string(),
+            run.provider.clone(),
+            run.model.clone(),
+        )
+    } else {
+        let run_id = uuid::Uuid::new_v4().to_string();
+
+        if let Err(error) = storage::create_run(
+            &mut db,
+            &run_id,
+            conversation_id,
+            "chat",
+            &configured_provider,
+            &configured_model,
+            None,
+        ) {
+            return emit_error(app_handle, &format!("Could not create run: {error}"));
+        }
+
+        (run_id, configured_provider, configured_model)
+    };
+
+    // 8. Save new user input ONLY for new runs.
+    if !is_recovery {
+        for attachment in attachments {
+            if attachment.id.trim().is_empty()
+                || attachment.name.trim().is_empty()
+                || attachment.path.trim().is_empty()
+            {
+                return emit_error(app_handle, "Invalid attachment information.");
+            }
+
+            let path = std::path::Path::new(&attachment.path);
+
+            if !path.is_absolute() || !path.is_file() {
                 return emit_error(
                     app_handle,
-                    "HARNESS_MODEL_API_KEY is empty in application settings.",
+                    &format!("Attachment unavailable: {}", attachment.name),
                 );
             }
-        },
-        None => {
-            return emit_error(
-                app_handle,
-                "HARNESS_MODEL_API_KEY is missing from application settings.",
-            );
         }
-    };
 
-    // 6. Retrieve configured ProviderAgent model.
+        let user_message_id = match storage::save_message(
+            &db,
+            conversation_id,
+            "user",
+            prompt,
+            None,
+            None,
+        ) {
+            Ok(id) => id,
+            Err(error) => {
+                let _ = storage::update_run_status(
+                    &db,
+                    &run_id,
+                    "failed",
+                    Some("Failed to persist user message"),
+                );
+                return emit_error(app_handle, &format!("Could not save message: {error}"));
+            }
+        };
 
-    let model = match store.get("HARNESS_MODEL_NAME") {
-        Some(value) => match value.get("value").and_then(|v| v.as_str()) {
-            Some(name) if !name.trim().is_empty() => name.to_string(),
-            _ => "ProviderAgent-1.5-flash".to_string(),
-        },
-        None => "ProviderAgent-1.5-flash".to_string(),
-    };
-
-    // 7. Load history ONLY for the selected conversation.
-
-    let history = match storage::load_history(&db, conversation_id) {
-        Ok(history) => history,
-        Err(error) => {
-            eprintln!("Could not load conversation history: {error}");
-            return emit_error(app_handle, "Could not load conversation history.");
-        }
-    };
-    // Validate attachment references.
-
-    for attachment in attachments {
-        if attachment.id.trim().is_empty()
-            || attachment.name.trim().is_empty()
-            || attachment.path.trim().is_empty()
+        if let Err(error) =
+            storage::save_message_attachments(&db, user_message_id, attachments)
         {
-            return emit_error(app_handle, "Invalid attachment information.");
+            return emit_error(app_handle, &format!("Could not save attachments: {error}"));
         }
 
-        let path = std::path::Path::new(&attachment.path);
-
-        if !path.is_absolute() || !path.is_file() {
-            return emit_error(
-                app_handle,
-                &format!("Attachment is unavailable: {}", attachment.name),
-            );
+        if let Err(error) =
+            storage::set_input_message(&db, &run_id, user_message_id)
+        {
+            return emit_error(app_handle, &format!("Could not associate input: {error}"));
         }
     }
 
-    let mut contents: Vec<Value> = history
+    // 9. Mark conversation running.
+    if let Err(error) = db.execute(
+        "
+        UPDATE conversations
+        SET status = 'running',
+            active_run_id = ?1,
+            updated_at = ?2
+        WHERE id = ?3
+        ",
+        rusqlite::params![
+            run_id,
+            storage::current_timestamp(),
+            conversation_id
+        ],
+    ) {
+        return emit_error(app_handle, &format!("Conversation update failed: {error}"));
+    }
+
+    drop(db);
+
+    // 10. RECOVERY: Execute eligible pending tool calls.
+    if is_recovery {
+        let db = match open_conversation_db(app_handle) {
+            Ok(db) => db,
+            Err(error) => {
+                return emit_error(app_handle, &format!("Database error: {error}"));
+            }
+        };
+
+        let pending_calls = match storage::get_pending_tool_calls(&db, &run_id) {
+            Ok(calls) => calls,
+            Err(error) => {
+                return emit_error(app_handle, &format!("Could not load tool calls: {error}"));
+            }
+        };
+
+        drop(db);
+
+        let mcp_manager = match crate::mcp::manager::McpManager::global(app_handle) {
+            Ok(manager) => manager,
+            Err(error) => {
+                return emit_error(app_handle, &format!("MCP initialization failed: {error}"));
+            }
+        };
+
+        for call in pending_calls {
+            if call.status != "pending" {
+                continue;
+            }
+
+            // Never retry an execution whose previous outcome is uncertain.
+            if matches!(
+                call.verification_status.as_str(),
+                "unverified" | "unknown"
+            ) && call.attempt_count > 0
+            {
+                return emit_error(
+                    app_handle,
+                    &format!(
+                        "Tool {} has a previous execution attempt that requires verification.",
+                        call.tool_name
+                    ),
+                );
+            }
+
+            // Explicit Resume Agent action authorizes pending calls.
+            // No additional confirmation is required here.
+
+            // Deserialize persisted arguments.
+            let args: Value = match serde_json::from_str(&call.arguments) {
+                Ok(args) => args,
+                Err(error) => {
+                    return emit_error(
+                        app_handle,
+                        &format!("Invalid tool arguments: {error}"),
+                    );
+                }
+            };
+
+            // Check cancellation before executing.
+            {
+                let db = match open_conversation_db(app_handle) {
+                    Ok(db) => db,
+                    Err(error) => {
+                        return emit_error(app_handle, &format!("Database error: {error}"));
+                    }
+                };
+
+                match storage::is_cancellation_requested(&db, &run_id) {
+                    Ok(true) => {
+                        return emit_error(app_handle, "Agent run was cancelled.");
+                    }
+                    Ok(false) => {}
+                    Err(error) => {
+                        return emit_error(
+                            app_handle,
+                            &format!("Could not check cancellation: {error}"),
+                        );
+                    }
+                }
+            }
+
+            let attempt_id = uuid::Uuid::new_v4().to_string();
+
+            // Create execution attempt.
+            {
+                let db = match open_conversation_db(app_handle) {
+                    Ok(db) => db,
+                    Err(error) => {
+                        return emit_error(app_handle, &format!("Database error: {error}"));
+                    }
+                };
+
+                if let Err(error) = storage::create_tool_call_attempt(
+                    &db,
+                    &attempt_id,
+                    &call.id,
+                    call.attempt_count + 1,
+                    &call.arguments,
+                ) {
+                    return emit_error(
+                        app_handle,
+                        &format!("Could not create tool attempt: {error}"),
+                    );
+                }
+            }
+
+            println!("Recovering tool: {}", call.tool_name);
+
+            // Execute existing pending tool call.
+            let tool_result = mcp_manager
+                .execute_tool(
+                    &call.server_name,
+                    &call.tool_name,
+                    args.clone(),
+                )
+                .await;
+
+            let (response_body, tool_status, attempt_status, error_text) =
+                match tool_result {
+                    Ok(value) => {
+                        let body = match value {
+                            Value::Object(_) => value,
+                            other => json!({ "content": other }),
+                        };
+
+                        (body, "completed", "completed", None)
+                    }
+
+                    Err(error) => {
+                        let message = error.to_string();
+
+                        eprintln!("Recovered MCP tool failed: {}", message);
+
+                        (
+                            json!({ "error": message }),
+                            "failed",
+                            "failed",
+                            Some(message),
+                        )
+                    }
+                };
+
+            println!("Recovered tool result: {}", response_body);
+
+            // Persist tool result immediately.
+            {
+                let db = match open_conversation_db(app_handle) {
+                    Ok(db) => db,
+                    Err(error) => {
+                        return emit_error(app_handle, &format!("Database error: {error}"));
+                    }
+                };
+
+                let result_json = response_body.to_string();
+
+                if let Err(error) = storage::finish_tool_call_attempt(
+                    &db,
+                    &attempt_id,
+                    attempt_status,
+                    Some(&result_json),
+                    error_text.as_deref(),
+                ) {
+                    return emit_error(
+                        app_handle,
+                        &format!("Could not save tool attempt: {error}"),
+                    );
+                }
+
+                if let Err(error) = storage::update_pending_tool_call(
+                    &db,
+                    &call.id,
+                    tool_status,
+                    Some(&result_json),
+                    error_text.as_deref(),
+                ) {
+                    return emit_error(
+                        app_handle,
+                        &format!("Could not update pending tool: {error}"),
+                    );
+                }
+
+                if let Err(error) = storage::update_agent_step(
+                    &db,
+                    &call.step_id,
+                    if tool_status == "completed" {
+                        "completed"
+                    } else {
+                        "failed"
+                    },
+                    Some(&result_json),
+                    error_text.as_deref(),
+                ) {
+                    return emit_error(
+                        app_handle,
+                        &format!("Could not update agent step: {error}"),
+                    );
+                }
+
+                let tool_message = json!({
+                    "tool_name": call.tool_name,
+                    "content": response_body,
+                    "tool_call_id": call.id
+                });
+
+                if let Err(error) = storage::save_message(
+                    &db,
+                    conversation_id,
+                    "tool",
+                    &tool_message.to_string(),
+                    None,
+                    Some(&call.id),
+                ) {
+                    return emit_error(
+                        app_handle,
+                        &format!("Could not save tool result: {error}"),
+                    );
+                }
+
+                if let Err(error) =
+                    storage::update_run_status(&db, &run_id, "running", None)
+                {
+                    return emit_error(
+                        app_handle,
+                        &format!("Could not update run status: {error}"),
+                    );
+                }
+            }
+        }
+    }
+
+
+    // 11. Load context summary.
+    let db = match open_conversation_db(app_handle) {
+        Ok(db) => db,
+        Err(error) => {
+            return emit_error(app_handle, "Could not open conversation database.");
+        }
+    };
+
+    let (context_summary, summarized_messages) =
+        match storage::get_context_summary(&db, conversation_id) {
+            Ok(summary) => summary,
+            Err(error) => {
+                return emit_error(app_handle, "Could not load conversation context.");
+            }
+        };
+
+    // 12. Reload history AFTER tool results have been persisted.
+    let history = match storage::load_history(&db, conversation_id) {
+        Ok(history) => history,
+        Err(error) => {
+            return emit_error(app_handle, "Could not load conversation history.");
+        }
+    };
+
+    drop(db);
+
+    // 13. Reconstruct contents.
+    let contents: Vec<Value> = history
         .into_iter()
         .map(|message| {
             let mut text = message.content;
@@ -464,7 +801,8 @@ pub async fn handle_agent_request(
                 for attachment in &message.attachments {
                     text.push_str(&format!(
                         "- {} (Attachment Path: {})\n",
-                        attachment.name, attachment.path
+                        attachment.name,
+                        attachment.path
                     ));
                 }
             }
@@ -478,126 +816,7 @@ pub async fn handle_agent_request(
         })
         .collect();
 
-    let mut user_prompt = prompt.to_string();
-
-    if !attachments.is_empty() {
-        user_prompt.push_str("\n\nAttached files:\n");
-
-        for attachment in attachments {
-            user_prompt.push_str(&format!(
-                "- {} (Path: {})\n",
-                attachment.name, attachment.path
-            ));
-        }
-    }
-
-    contents.push(json!({
-        "role": "user",
-        "parts": [
-            { "text": user_prompt }
-        ]
-    }));
-
-    let provider = store
-        .get("AGENT_PROVIDER")
-        .and_then(|v| {
-            v.get("value")
-                .and_then(|val| val.as_str())
-                .map(str::to_owned)
-        })
-        .map(|s| s.trim().to_owned()) // or filter before to_owned if you want original whitespace
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "google".to_string());
-
-    // Load existing context summary.
-    let (context_summary, summarized_messages) =
-        match storage::get_context_summary(&db, conversation_id) {
-            Ok(summary) => summary,
-
-            Err(error) => {
-                eprintln!("Failed to load conversation context: {error}");
-
-                return emit_error(app_handle, "Could not load conversation context.");
-            }
-        };
-
-    // Create agent run.
-    let run_id = uuid::Uuid::new_v4().to_string();
-
-    if let Err(error) = storage::create_run(
-        &mut db,
-        &run_id,
-        conversation_id,
-        "chat",
-        &provider,
-        &model,
-        None,
-    ) {
-        eprintln!("Failed to create agent run: {error}");
-
-        return emit_error(app_handle, "Could not initialize agent execution.");
-    }
-
-    // Persist user message BEFORE starting agent execution.
-    let user_message_id =
-        match storage::save_message(&db, conversation_id, "user", prompt, None, None) {
-            Ok(id) => id,
-
-            Err(error) => {
-                eprintln!("Failed to save user message: {error}");
-
-                let _ = storage::update_run_status(
-                    &db,
-                    &run_id,
-                    "failed",
-                    Some("Failed to persist user message"),
-                );
-
-                return emit_error(app_handle, "Could not save conversation history.");
-            }
-        };
-
-    // Save attachments against the user message.
-    if let Err(error) = storage::save_message_attachments(&db, user_message_id, attachments) {
-        eprintln!("Failed to save message attachments: {error}");
-
-        let _ = storage::update_run_status(
-            &db,
-            &run_id,
-            "failed",
-            Some("Failed to persist attachments"),
-        );
-
-        return emit_error(app_handle, "Could not save message attachments.");
-    }
-
-    // Associate input message with agent run.
-    if let Err(error) = storage::set_input_message(&db, &run_id, user_message_id) {
-        eprintln!("Failed to associate input message: {error}");
-
-        return emit_error(app_handle, "Could not initialize agent execution.");
-    }
-
-    // Mark conversation as running.
-    if let Err(error) = db.execute(
-        "
-            UPDATE conversations
-            SET status = 'running',
-                active_run_id = ?1,
-                updated_at = ?2
-            WHERE id = ?3
-            ",
-        rusqlite::params![run_id, storage::current_timestamp(), conversation_id],
-    ) {
-        eprintln!("Failed to update conversation status: {error}");
-
-        return emit_error(app_handle, "Could not initialize agent execution.");
-    }
-
-    // Release database connection before async execution.
-    drop(db);
-
-    // Execute agent.
+    // 14. Continue the existing run or start the new run.
     let result = match crate::agent::r#loop::run(
         contents,
         &api_key,
@@ -609,8 +828,7 @@ pub async fn handle_agent_request(
         &run_id,
         conversation_id,
     )
-    .await
-    {
+    .await {
         Ok(result) => result,
 
         Err(error) => {
@@ -619,7 +837,7 @@ pub async fn handle_agent_request(
             let _ = save_log(
                 app_handle,
                 "Error".to_string(),
-                "Agent send message failed".to_string(),
+                "Agent execution failed".to_string(),
                 error.to_string(),
             );
 
@@ -630,22 +848,14 @@ pub async fn handle_agent_request(
         }
     };
 
-    let answer = result.answer;
-
-    // Validate response.
-    if answer.trim().is_empty() {
-        eprintln!("Agent returned an empty response.");
-
+    if result.answer.trim().is_empty() {
         return emit_error(app_handle, "Agent returned an empty response.");
     }
 
-    // Save latest context summary.
+    // 15. Save latest context summary.
     let db = match open_conversation_db(app_handle) {
         Ok(db) => db,
-
         Err(error) => {
-            eprintln!("Failed to reopen database: {error}");
-
             return emit_error(app_handle, "Could not save conversation context.");
         }
     };
@@ -656,14 +866,12 @@ pub async fn handle_agent_request(
         &result.context_summary,
         result.summarized_messages,
     ) {
-        eprintln!("Failed to save context summary: {error}");
-
-        return emit_error(app_handle, "Could not save conversation context.");
+        return emit_error(app_handle, &format!("Could not save context: {error}"));
     }
 
-    // Return answer.
-    answer
+    result.answer
 }
+
 
 fn emit_error(app_handle: &AppHandle, message: &str) -> String {
     let display_message = format!("Error: {message}");
@@ -723,7 +931,6 @@ pub fn get_pending_tool_calls(
         )
     })
 }
-
 pub fn retry_pending_tool(
     app_handle: &AppHandle,
     tool_call_id: &str,
@@ -779,6 +986,29 @@ pub fn resume_agent_run(app_handle: &AppHandle, run_id: &str) -> Result<(), Stri
     crate::agent::recovery::resume_agent_run(app_handle, &mut db, run_id)
         .map_err(|e| emit_error(app_handle, &format!("Could not resume agent run: {e}")))?;
     Ok(())
+}
+pub fn get_recovery_info(
+    app_handle: &AppHandle,
+    conversation_id: &str,
+) -> Result<Option<(String, String)>, String> {
+
+    let db = open_conversation_db(app_handle)
+        .map_err(|e| e.to_string())?;
+
+    let run_id: Option<String> = db.query_row(
+        "SELECT active_run_id FROM conversations WHERE id = ?1",
+        [conversation_id],
+        |row| row.get(0),
+    ).map_err(|e| e.to_string())?;
+
+    let Some(run_id) = run_id else {
+        return Ok(None);
+    };
+
+    let run = storage::get_agent_run(&db, &run_id)
+        .map_err(|e| e.to_string())?;
+
+    Ok(Some((run_id, run.status)))
 }
 
 pub fn emit_agent_event<T: Serialize + Clone>(app_handle: &AppHandle, event: &str, payload: T) {

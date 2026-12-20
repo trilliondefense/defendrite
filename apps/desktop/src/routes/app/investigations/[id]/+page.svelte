@@ -5,7 +5,7 @@
   import { open } from '@tauri-apps/plugin-dialog';
   import { stat } from '@tauri-apps/plugin-fs';
   import { page } from '$app/state';
-  import type { Message, DraftAttachment, Attachment } from '#lib/utils/types.ts';
+  import type { Message, DraftAttachment, Attachment, PendingToolCall } from '#lib/utils/types.ts';
   import ContinueChat from '#lib/components/ContinueChat.svelte';
 
   const conversationId = $derived(page.params.id ?? '');
@@ -44,6 +44,102 @@
 
   let attachments = $state<DraftAttachment[]>([]);
   let isSelecting = $state(false);
+
+  let recoveryRunId = $state<string | null>(null);
+  let pendingToolCalls = $state<PendingToolCall[]>([]);
+  let canResumeRun = $state(false);
+  let isResuming = $state(false);
+
+  async function consoleLogTerminal(message: String) {
+    await invoke('log_to_terminal', {
+      message,
+    });
+  }
+
+  async function checkAgentRecovery(conversationId
+: string) {
+  try {
+    const info = await invoke<[string, string] | null>(
+      'get_recovery_info',
+      { conversationId: conversationId
+ }
+    );
+
+    if (!info) {
+      recoveryRunId = null;
+      pendingToolCalls = [];
+      canResumeRun = false;
+      return;
+    }
+
+    const [runId, status] = info;
+
+    recoveryRunId = runId;
+
+    canResumeRun =
+      status === 'interrupted' ||
+      status === 'waiting_for_tool' ||
+      status === 'needs_attention';
+
+    pendingToolCalls = await invoke<PendingToolCall[]>(
+      'get_pending_tool_calls',
+      { runId }
+    );
+
+    consoleLogTerminal("PENDING TOOL CALLS ");
+    consoleLogTerminal(
+      JSON.stringify(pendingToolCalls,null,2) 
+    );
+    consoleLogTerminal(`INFO ${info}`);
+    
+  } catch (error) {
+    console.error('Recovery detection failed:', error);
+  }
+}
+
+async function handleResumeAgent() {
+  if (!recoveryRunId || isLoading || isResuming) return;
+
+  isResuming = true;
+  isLoading = true;
+
+  const agentMessageId = crypto.randomUUID();
+
+  activeAgentMsgId = agentMessageId;
+
+  messages = [
+    ...messages,
+    {
+      id: agentMessageId,
+      conversationId: conversationId
+,
+      role: 'model',
+      content: '',
+      createdAt: Math.floor(Date.now() / 1000),
+      attachments: [],
+    },
+  ];
+
+  try {
+    await invoke('ask_agent', {
+      prompt: '',
+      conversationId: conversationId
+,
+      attachments: [],
+      runId: recoveryRunId,
+    });
+
+    await checkAgentRecovery(conversationId
+);
+
+  } catch (error) {
+    console.error('Agent recovery failed:', error);
+  } finally {
+    activeAgentMsgId = null;
+    isLoading = false;
+    isResuming = false;
+  }
+}
 
   async function addAttachments() {
     if (isSelecting) return;
@@ -202,6 +298,9 @@
     // Register keyboard shortcuts.
     window.addEventListener('keydown', handleGlobalKeydown);
 
+     if (conversationId) {
+        void checkAgentRecovery(conversationId);
+      }
     focusInput();
 
     // Cleanup.
@@ -271,12 +370,12 @@
     void scrollToBottom();
 
     try {
-      const chatId = conversationId;
 
       await invoke('ask_agent', {
         prompt,
-        conversationId: chatId,
+        conversationId: conversationId,
         attachments: messageAttachments,
+          runId: null,
       });
 
       await emit('chat-created', {});
@@ -322,6 +421,12 @@
         {messages}
         {viewportElement}
         bind:bottomElement
+
+      {handleResumeAgent}
+      bind:canResumeRun
+      bind:pendingToolCalls
+      bind:isResuming
+
       />
     {/if}
   </div>

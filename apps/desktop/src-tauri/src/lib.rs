@@ -37,6 +37,7 @@ async fn ask_agent(
     prompt: String,
     conversation_id: String,
     attachments: Vec<Attachment>,
+    run_id: Option<String>,
     app_handle: tauri::AppHandle,
 ) -> Result<(), String> {
     // Verify that the API key exists.
@@ -62,7 +63,7 @@ async fn ask_agent(
     // Send the prompt to the selected conversation.
 
     let result =
-        runtime::handle_agent_request(&prompt, &conversation_id, &attachments[..], &app_handle)
+        runtime::handle_agent_request(&prompt, &conversation_id, &attachments[..], &app_handle,run_id.as_deref())
             .await;
 
     if result.starts_with("Error:") {
@@ -207,6 +208,13 @@ fn get_agent_run(
 #[tauri::command]
 fn list_interrupted_runs(app_handle: tauri::AppHandle) -> Result<Vec<runtime::AgentRun>, String> {
     runtime::list_interrupted_runs(&app_handle)
+}
+#[tauri::command]
+fn get_recovery_info(
+    app_handle: tauri::AppHandle,
+    conversation_id: String,
+) -> Result<Option<(String, String)>, String> {
+    runtime::get_recovery_info(&app_handle, &conversation_id)
 }
 
 #[tauri::command]
@@ -499,6 +507,7 @@ pub fn run() {
             get_run_artifacts,
             // Run input
             associate_run_input,
+            get_recovery_info,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
