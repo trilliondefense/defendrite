@@ -590,69 +590,66 @@ pub async fn handle_agent_request(
                     }
                 }
             }
-                let attempt_id = {
-                    let db = match open_conversation_db(app_handle) {
-                        Ok(db) => db,
-                        Err(error) => {
-                            return emit_error(app_handle, &format!("Database error: {error}"));
-                        }
-                    };
+            let attempt_id = {
+                let db = match open_conversation_db(app_handle) {
+                    Ok(db) => db,
+                    Err(error) => {
+                        return emit_error(app_handle, &format!("Database error: {error}"));
+                    }
+                };
 
-                    match storage::get_latest_unfinished_tool_attempt(&db, &call.id) {
-                        Ok(Some(existing_attempt_id)) => {
-                            println!(
-                                "Reusing unfinished tool attempt: {}",
-                                existing_attempt_id
-                            );
+                match storage::get_latest_unfinished_tool_attempt(&db, &call.id) {
+                    Ok(Some(existing_attempt_id)) => {
+                        println!("Reusing unfinished tool attempt: {}", existing_attempt_id);
 
-                            existing_attempt_id
-                        }
+                        existing_attempt_id
+                    }
 
-                        Ok(None) => {
-                            let new_attempt_id = uuid::Uuid::new_v4().to_string();
+                    Ok(None) => {
+                        let new_attempt_id = uuid::Uuid::new_v4().to_string();
 
-                            let next_attempt_number: i64 = match db.query_row(
-                                "
+                        let next_attempt_number: i64 = match db.query_row(
+                            "
                                 SELECT COALESCE(MAX(attempt_number), 0) + 1
                                 FROM tool_call_attempts
                                 WHERE tool_call_id = ?1
                                 ",
-                                rusqlite::params![call.id],
-                                |row| row.get(0),
-                            ) {
-                                Ok(number) => number,
-                                Err(error) => {
-                                    return emit_error(
-                                        app_handle,
-                                        &format!("Could not determine attempt number: {error}"),
-                                    );
-                                }
-                            };
-
-                            if let Err(error) = storage::create_tool_call_attempt(
-                                &db,
-                                &new_attempt_id,
-                                &call.id,
-                                next_attempt_number,
-                                &call.arguments,
-                            ) {
+                            rusqlite::params![call.id],
+                            |row| row.get(0),
+                        ) {
+                            Ok(number) => number,
+                            Err(error) => {
                                 return emit_error(
                                     app_handle,
-                                    &format!("Could not create tool attempt: {error}"),
+                                    &format!("Could not determine attempt number: {error}"),
                                 );
                             }
+                        };
 
-                            new_attempt_id
-                        }
-
-                        Err(error) => {
+                        if let Err(error) = storage::create_tool_call_attempt(
+                            &db,
+                            &new_attempt_id,
+                            &call.id,
+                            next_attempt_number,
+                            &call.arguments,
+                        ) {
                             return emit_error(
                                 app_handle,
-                                &format!("Could not retrieve unfinished attempt: {error}"),
+                                &format!("Could not create tool attempt: {error}"),
                             );
                         }
+
+                        new_attempt_id
                     }
-                };
+
+                    Err(error) => {
+                        return emit_error(
+                            app_handle,
+                            &format!("Could not retrieve unfinished attempt: {error}"),
+                        );
+                    }
+                }
+            };
             println!("Recovering tool: {}", call.tool_name);
 
             // Execute existing pending tool call.
