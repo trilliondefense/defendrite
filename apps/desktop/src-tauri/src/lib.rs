@@ -37,6 +37,7 @@ async fn ask_agent(
     prompt: String,
     conversation_id: String,
     attachments: Vec<Attachment>,
+    run_id: Option<String>,
     app_handle: tauri::AppHandle,
 ) -> Result<(), String> {
     // Verify that the API key exists.
@@ -61,9 +62,14 @@ async fn ask_agent(
 
     // Send the prompt to the selected conversation.
 
-    let result =
-        runtime::handle_agent_request(&prompt, &conversation_id, &attachments[..], &app_handle)
-            .await;
+    let result = runtime::handle_agent_request(
+        &prompt,
+        &conversation_id,
+        &attachments[..],
+        &app_handle,
+        run_id.as_deref(),
+    )
+    .await;
 
     if result.starts_with("Error:") {
         return Err(result);
@@ -188,6 +194,254 @@ fn log_to_terminal(message: String) {
     println!("Frontend :{}", message);
 }
 
+#[tauri::command]
+fn list_agent_runs(
+    app_handle: tauri::AppHandle,
+    conversation_id: String,
+) -> Result<Vec<runtime::AgentRun>, String> {
+    runtime::list_agent_runs(&app_handle, &conversation_id)
+}
+
+#[tauri::command]
+fn get_agent_run(
+    app_handle: tauri::AppHandle,
+    run_id: String,
+) -> Result<runtime::AgentRun, String> {
+    runtime::get_agent_run(&app_handle, &run_id)
+}
+
+#[tauri::command]
+fn list_interrupted_runs(app_handle: tauri::AppHandle) -> Result<Vec<runtime::AgentRun>, String> {
+    runtime::list_interrupted_runs(&app_handle)
+}
+#[tauri::command]
+fn get_recovery_info(
+    app_handle: tauri::AppHandle,
+    conversation_id: String,
+) -> Result<Option<(String, String)>, String> {
+    runtime::get_recovery_info(&app_handle, &conversation_id)
+}
+
+#[tauri::command]
+fn get_agent_steps(
+    app_handle: tauri::AppHandle,
+    run_id: String,
+) -> Result<Vec<runtime::AgentStep>, String> {
+    runtime::get_agent_steps(&app_handle, &run_id)
+}
+
+#[tauri::command]
+fn start_agent_step(
+    app_handle: tauri::AppHandle,
+    run_id: String,
+    step_type: String,
+    input: Option<String>,
+    metadata: Option<String>,
+) -> Result<String, String> {
+    runtime::start_agent_step(
+        &app_handle,
+        &run_id,
+        &step_type,
+        input.as_deref(),
+        metadata.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn finish_agent_step(
+    app_handle: tauri::AppHandle,
+    run_id: String,
+    step_id: String,
+    status: String,
+    output: Option<String>,
+    error: Option<String>,
+) -> Result<(), String> {
+    runtime::finish_agent_step(
+        &app_handle,
+        &run_id,
+        &step_id,
+        &status,
+        output.as_deref(),
+        error.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn get_pending_tool_calls(
+    app_handle: tauri::AppHandle,
+    run_id: String,
+) -> Result<Vec<runtime::PendingToolCall>, String> {
+    runtime::get_pending_tool_calls(&app_handle, &run_id)
+}
+
+#[tauri::command]
+fn register_pending_tool_call(
+    app_handle: tauri::AppHandle,
+    id: String,
+    run_id: String,
+    step_id: String,
+    tool_name: String,
+    server_name: String,
+    arguments: String,
+    idempotency_key: Option<String>,
+) -> Result<(), String> {
+    runtime::register_pending_tool_call(
+        &app_handle,
+        &id,
+        &run_id,
+        &step_id,
+        &tool_name,
+        &server_name,
+        &arguments,
+        idempotency_key.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn set_pending_tool_status(
+    app_handle: tauri::AppHandle,
+    run_id: String,
+    step_id: String,
+    tool_call_id: String,
+    status: String,
+    result: Option<String>,
+    error: Option<String>,
+) -> Result<(), String> {
+    runtime::set_pending_tool_status(
+        &app_handle,
+        &run_id,
+        &step_id,
+        &tool_call_id,
+        &status,
+        result.as_deref(),
+        error.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn retry_tool_call(
+    app_handle: tauri::AppHandle,
+    tool_call_id: String,
+    confirmed: bool,
+) -> Result<(), String> {
+    runtime::retry_tool_call(&app_handle, &tool_call_id, confirmed)
+}
+
+#[tauri::command]
+fn skip_tool_call(app_handle: tauri::AppHandle, tool_call_id: String) -> Result<(), String> {
+    runtime::skip_tool_call(&app_handle, &tool_call_id)
+}
+
+#[tauri::command]
+fn start_tool_attempt(
+    app_handle: tauri::AppHandle,
+    attempt_id: String,
+    tool_call_id: String,
+    attempt_number: i64,
+    input_snapshot: String,
+) -> Result<(), String> {
+    runtime::start_tool_attempt(
+        &app_handle,
+        &attempt_id,
+        &tool_call_id,
+        attempt_number,
+        &input_snapshot,
+    )
+}
+
+#[tauri::command]
+fn finish_tool_attempt(
+    app_handle: tauri::AppHandle,
+    attempt_id: String,
+    tool_call_id: String,
+    status: String,
+    result: Option<String>,
+    error: Option<String>,
+) -> Result<(), String> {
+    runtime::finish_tool_attempt(
+        &app_handle,
+        &attempt_id,
+        &tool_call_id,
+        &status,
+        result.as_deref(),
+        error.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn get_run_artifacts(
+    app_handle: tauri::AppHandle,
+    run_id: String,
+) -> Result<Vec<runtime::RunArtifact>, String> {
+    runtime::get_run_artifacts(&app_handle, &run_id)
+}
+
+#[tauri::command]
+fn start_agent_run(
+    app_handle: tauri::AppHandle,
+    run_id: String,
+    conversation_id: String,
+    trigger_type: String,
+    provider: String,
+    model: String,
+    parent_run_id: Option<String>,
+) -> Result<(), String> {
+    runtime::start_agent_run(
+        &app_handle,
+        &run_id,
+        &conversation_id,
+        &trigger_type,
+        &provider,
+        &model,
+        parent_run_id.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn set_agent_run_status(
+    app_handle: tauri::AppHandle,
+    run_id: String,
+    conversation_id: String,
+    status: String,
+    error: Option<String>,
+) -> Result<(), String> {
+    runtime::set_agent_run_status(
+        &app_handle,
+        &run_id,
+        &conversation_id,
+        &status,
+        error.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn finish_agent_run(
+    app_handle: tauri::AppHandle,
+    run_id: String,
+    conversation_id: String,
+) -> Result<(), String> {
+    runtime::finish_agent_run(&app_handle, &run_id, &conversation_id)
+}
+
+#[tauri::command]
+fn cancel_agent_run(app_handle: tauri::AppHandle, run_id: String) -> Result<(), String> {
+    runtime::cancel_agent_run(&app_handle, &run_id)
+}
+
+#[tauri::command]
+fn resume_agent_run(app_handle: tauri::AppHandle, run_id: String) -> Result<(), String> {
+    runtime::resume_agent_run(&app_handle, &run_id)
+}
+
+#[tauri::command]
+fn associate_run_input(
+    app_handle: tauri::AppHandle,
+    run_id: String,
+    message_id: i64,
+) -> Result<(), String> {
+    runtime::associate_run_input(&app_handle, &run_id, message_id)
+}
+
 // --------------------------------------------------
 // APPLICATION ENTRY POINT
 // --------------------------------------------------
@@ -232,7 +486,33 @@ pub fn run() {
             get_mcp_config,
             save_mcp_config,
             add_mcp_server,
-            remove_mcp_server
+            remove_mcp_server,
+            list_agent_runs,
+            get_agent_run,
+            list_interrupted_runs,
+            start_agent_run,
+            set_agent_run_status,
+            finish_agent_run,
+            cancel_agent_run,
+            resume_agent_run,
+            // Agent steps
+            get_agent_steps,
+            start_agent_step,
+            finish_agent_step,
+            // Tool calls
+            get_pending_tool_calls,
+            register_pending_tool_call,
+            set_pending_tool_status,
+            retry_tool_call,
+            skip_tool_call,
+            // Tool attempts
+            start_tool_attempt,
+            finish_tool_attempt,
+            // Artifacts
+            get_run_artifacts,
+            // Run input
+            associate_run_input,
+            get_recovery_info,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

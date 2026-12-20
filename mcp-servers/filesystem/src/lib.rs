@@ -17,7 +17,10 @@ impl FilesystemHandler {
     ) -> Result<String, String> {
         report::generate_report_pdf(args)
     }
-    #[tool(description = "Extracts a local ZIP archive into a target destination directory.")]
+    #[tool(
+        description = "Extracts a local ZIP archive into a target destination directory.",
+        annotations(read_only_hint = false)
+    )]
     fn unzip_file(
         &self,
         Parameters(args): Parameters<file::models::UnzipArgs>,
@@ -35,7 +38,10 @@ impl FilesystemHandler {
         file::create_file_ticket(args)
     }
 
-    #[tool(description = "Read any file by converting it to markdown")]
+    #[tool(
+        description = "Read any file by converting it to markdown",
+        annotations(read_only_hint = false)
+    )]
     async fn read_any_file(
         &self,
         Parameters(args): Parameters<file::models::ConvertArgs>,

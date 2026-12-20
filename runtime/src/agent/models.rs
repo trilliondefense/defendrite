@@ -1,4 +1,3 @@
-
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -30,10 +29,7 @@ impl ModelInfo {
 /// Unknown models receive a conservative fallback.
 /// Prefer user-configured metadata or provider-reported
 /// limits over these defaults.
-pub fn get_model_info(
-    provider: &str,
-    model: &str,
-) -> ModelInfo {
+pub fn get_model_info(provider: &str, model: &str) -> ModelInfo {
     let provider = provider.trim().to_lowercase();
     let model_lower = model.trim().to_lowercase();
 
@@ -47,31 +43,16 @@ pub fn get_model_info(
                 _ => (32_000, 4_096),
             };
 
-            ModelInfo::new(
-                provider,
-                model,
-                context,
-                output,
-            )
+            ModelInfo::new(provider, model, context, output)
         }
 
         "ollama" => {
             // Ollama's effective context length depends on
             // the local runtime configuration.
             // Allow this to be overridden by app settings.
-            ModelInfo::new(
-                provider,
-                model,
-                32_000,
-                4_096,
-            )
+            ModelInfo::new(provider, model, 32_000, 4_096)
         }
 
-        _ => ModelInfo::new(
-            provider,
-            model,
-            16_000,
-            2_048,
-        ),
+        _ => ModelInfo::new(provider, model, 16_000, 2_048),
     }
 }

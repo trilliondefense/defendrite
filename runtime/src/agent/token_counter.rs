@@ -1,4 +1,3 @@
-
 use serde_json::Value;
 
 /// Approximate token counter.
@@ -28,21 +27,14 @@ impl TokenCounter {
 
     /// Estimate tokens across conversation history.
     pub fn estimate_messages(messages: &[Value]) -> usize {
-        let content_tokens: usize = messages
-            .iter()
-            .map(Self::estimate_json)
-            .sum();
+        let content_tokens: usize = messages.iter().map(Self::estimate_json).sum();
 
         // Account for message boundaries and role metadata.
         content_tokens + messages.len() * 4
     }
 
     /// Estimate the complete request budget.
-    pub fn estimate_request(
-        system_prompt: &str,
-        messages: &[Value],
-        tools: &Value,
-    ) -> usize {
+    pub fn estimate_request(system_prompt: &str, messages: &[Value], tools: &Value) -> usize {
         Self::estimate_text(system_prompt)
             + Self::estimate_messages(messages)
             + Self::estimate_json(tools)

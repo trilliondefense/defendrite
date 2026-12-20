@@ -209,6 +209,7 @@ impl McpManager {
             let client = clients.get(&server).ok_or("MCP connection missing")?;
 
             let result = client.list_all_tools().await?;
+            println!("[REMOVE] ALL TOOLS {:?}", result);
 
             for tool in result {
                 all_tools.push(McpTool {
@@ -216,6 +217,7 @@ impl McpManager {
                     name: tool.name.to_string(),
                     description: tool.description.as_deref().unwrap_or("").to_string(),
                     input_schema: serde_json::to_value(&tool.input_schema)?,
+                    is_cachable: tool.annotations.and_then(|a| a.read_only_hint),
                 });
             }
         }
