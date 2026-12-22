@@ -16,7 +16,7 @@ pub use playbooks::models::{Playbook, PlaybookContent};
 pub use reports::models::Report;
 pub use storage::models::{
     AgentRun, AgentStep, Attachment, Conversation, EvidenceSource, GlobalEvidence, Log, Message,
-    PendingToolCall, RunArtifact,
+    PendingToolCall
 };
 
 // Resolve the shared MCP configuration file.
