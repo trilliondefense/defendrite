@@ -1034,24 +1034,28 @@ pub fn get_attachments(conn: &Connection, message_id: i64) -> rusqlite::Result<V
 
 pub fn get_messages(conn: &Connection, conversation_id: &str) -> rusqlite::Result<Vec<Message>> {
     let mut stmt = conn.prepare(
-        "
-        SELECT id, conversation_id, role, content, created_at
-        FROM messages
-        WHERE conversation_id = ?1
-        ORDER BY id ASC
-        ",
-    )?;
+            "
+            SELECT id, conversation_id, role, content, tool_calls, tool_call_id, metadata, created_at
+            FROM messages
+            WHERE conversation_id = ?1
+            ORDER BY id ASC
+            ",
+        )?;
 
-    let rows = stmt.query_map(params![conversation_id], |row| {
-        Ok(Message {
-            id: row.get(0)?,
-            conversation_id: row.get(1)?,
-            role: row.get(2)?,
-            content: row.get(3)?,
-            created_at: row.get(4)?,
-            attachments: Vec::new(),
-        })
-    })?;
+        let rows = stmt.query_map(params![conversation_id], |row| {
+            Ok(Message {
+                id: row.get(0)?,
+                conversation_id: row.get(1)?,
+                role: row.get(2)?,
+                content: row.get(3)?,
+                tool_calls: row.get(4)?,
+                tool_call_id: row.get(5)?,
+                metadata: row.get(6)?,
+                created_at: row.get(7)?,
+                attachments: Vec::new(),
+            })
+        })?;
+
 
     let mut messages = Vec::new();
 

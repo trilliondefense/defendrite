@@ -74,8 +74,8 @@ return () => {
 <main class="chat-conversation" bind:this={viewportElement}>
   <div class="message-list">
     {#each messages as msg (msg.id)}
-      <div class="message-row" class:user={msg.role === 'user'} class:agent={msg.role === 'model'}>
-        {#if msg.role === 'model'}
+      <div class="message-row" class:user={msg.role === 'user'} class:agent={msg.role === 'assistant'}>
+        {#if msg.role === 'assistant'}
           <img src="/favicon.png" alt="Agent" class="message-avatar" />
         {/if}
 

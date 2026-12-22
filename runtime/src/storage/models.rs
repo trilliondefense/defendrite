@@ -11,6 +11,7 @@ pub struct Conversation {
     pub messages: Vec<Message>,
 }
 
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Message {
@@ -18,6 +19,9 @@ pub struct Message {
     pub conversation_id: String,
     pub role: String,
     pub content: String,
+    pub tool_calls: Option<String>,
+    pub tool_call_id: Option<String>,
+    pub metadata: Option<String>,
     pub created_at: i64,
     pub attachments: Vec<Attachment>,
 }

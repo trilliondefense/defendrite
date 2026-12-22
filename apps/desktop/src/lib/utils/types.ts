@@ -17,13 +17,16 @@ export interface Attachment {
   createdAt: number;
 }
 
-export type MessageRole = 'user' | 'model';
+export type MessageRole = 'system' | 'user' | 'assistant' | 'tool';
 
 export interface Message {
   id: number | string;
   conversationId: string;
   role: MessageRole;
   content: string;
+  toolCalls?: string | null;
+  toolCallId?: string | null;
+  metadata?: string | null;
   createdAt: number;
   attachments: Attachment[];
 }

@@ -110,9 +110,8 @@ async function handleResumeAgent() {
     ...messages,
     {
       id: agentMessageId,
-      conversationId: conversationId
-,
-      role: 'model',
+      conversationId: conversationId,
+      role: "assistant",
       content: '',
       createdAt: Math.floor(Date.now() / 1000),
       attachments: [],
@@ -356,7 +355,7 @@ async function handleResumeAgent() {
     const agentMessage: Message = {
       id: agentMessageId,
       conversationId,
-      role: 'model',
+      role: "assistant",
       content: '',
       createdAt: now,
       attachments: [],
