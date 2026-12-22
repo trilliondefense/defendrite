@@ -174,3 +174,29 @@ pub struct ToolCacheEntry {
     pub expires_at: Option<i64>,
     pub size_bytes: i64,
 }
+
+
+#[derive(Debug, Clone)]
+pub struct GlobalEvidence {
+    pub id: String,
+    pub evidence_type: String,
+    pub content_hash: Option<String>,
+    pub summary: String,
+    pub content_ref: Option<String>,
+    pub status: String,
+    pub metadata: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct EvidenceSource {
+    pub id: String,
+    pub evidence_id: String,
+    pub run_id: Option<String>,
+    pub artifact_id: Option<String>,
+    pub source_path: Option<String>,
+    pub source_hash: Option<String>,
+    pub source_type: String,
+    pub created_at: i64,
+}
