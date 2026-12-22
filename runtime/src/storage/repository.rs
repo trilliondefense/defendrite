@@ -2236,7 +2236,6 @@ pub fn skip_pending_tool(conn: &Connection, tool_call_id: &str) -> rusqlite::Res
 
     Ok(())
 }
-
 pub fn get_global_evidence(
     conn: &Connection,
     evidence_id: &str,
@@ -2267,6 +2266,7 @@ pub fn get_global_evidence(
     )
     .optional()
 }
+
 pub fn get_global_evidence_by_hash(
     conn: &Connection,
     content_hash: &str,
@@ -2300,6 +2300,7 @@ pub fn get_global_evidence_by_hash(
     )
     .optional()
 }
+
 pub fn create_global_evidence(
     conn: &Connection,
     evidence: &GlobalEvidence,
@@ -2328,6 +2329,7 @@ pub fn create_global_evidence(
 
     Ok(())
 }
+
 pub fn update_global_evidence_status(
     conn: &Connection,
     evidence_id: &str,
@@ -2348,16 +2350,15 @@ pub fn update_global_evidence_status(
     )?;
 
     Ok(())
-}
-pub fn get_evidence_sources(
+}pub fn get_evidence_sources(
     conn: &Connection,
     evidence_id: &str,
 ) -> rusqlite::Result<Vec<EvidenceSource>> {
     let mut stmt = conn.prepare(
         "
         SELECT
-            id, evidence_id, run_id,
-            artifact_id, source_path,
+            id, evidence_id, message_id,
+            run_id, attachment_id, source_path,
             source_hash, source_type, created_at
         FROM evidence_sources
         WHERE evidence_id = ?1
@@ -2369,17 +2370,19 @@ pub fn get_evidence_sources(
         Ok(EvidenceSource {
             id: row.get(0)?,
             evidence_id: row.get(1)?,
-            run_id: row.get(2)?,
-            artifact_id: row.get(3)?,
-            source_path: row.get(4)?,
-            source_hash: row.get(5)?,
-            source_type: row.get(6)?,
-            created_at: row.get(7)?,
+            message_id: row.get(2)?,
+            run_id: row.get(3)?,
+            attachment_id: row.get(4)?,
+            source_path: row.get(5)?,
+            source_hash: row.get(6)?,
+            source_type: row.get(7)?,
+            created_at: row.get(8)?,
         })
     })?;
 
     rows.collect()
 }
+
 pub fn create_evidence_source(
     conn: &Connection,
     source: &EvidenceSource,
@@ -2387,17 +2390,18 @@ pub fn create_evidence_source(
     conn.execute(
         "
         INSERT INTO evidence_sources (
-            id, evidence_id, run_id,
-            artifact_id, source_path,
+            id, evidence_id, message_id,
+            run_id, attachment_id, source_path,
             source_hash, source_type, created_at
         )
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
         ",
         rusqlite::params![
             source.id,
             source.evidence_id,
+            source.message_id,
             source.run_id,
-            source.artifact_id,
+            source.attachment_id,
             source.source_path,
             source.source_hash,
             source.source_type,
@@ -2407,6 +2411,7 @@ pub fn create_evidence_source(
 
     Ok(())
 }
+
 pub fn get_evidence_sources_by_hash(
     conn: &Connection,
     source_hash: &str,
@@ -2414,8 +2419,8 @@ pub fn get_evidence_sources_by_hash(
     let mut stmt = conn.prepare(
         "
         SELECT
-            id, evidence_id, run_id,
-            artifact_id, source_path,
+            id, evidence_id, message_id,
+            run_id, attachment_id, source_path,
             source_hash, source_type, created_at
         FROM evidence_sources
         WHERE source_hash = ?1
@@ -2427,12 +2432,13 @@ pub fn get_evidence_sources_by_hash(
         Ok(EvidenceSource {
             id: row.get(0)?,
             evidence_id: row.get(1)?,
-            run_id: row.get(2)?,
-            artifact_id: row.get(3)?,
-            source_path: row.get(4)?,
-            source_hash: row.get(5)?,
-            source_type: row.get(6)?,
-            created_at: row.get(7)?,
+            message_id: row.get(2)?,
+            run_id: row.get(3)?,
+            attachment_id: row.get(4)?,
+            source_path: row.get(5)?,
+            source_hash: row.get(6)?,
+            source_type: row.get(7)?,
+            created_at: row.get(8)?,
         })
     })?;
 
@@ -2647,8 +2653,9 @@ pub fn list_evidence_sources(
         SELECT
             id,
             evidence_id,
+            message_id,
             run_id,
-            artifact_id,
+            attachment_id,
             source_path,
             source_hash,
             source_type,
@@ -2663,12 +2670,13 @@ pub fn list_evidence_sources(
             Ok(EvidenceSource {
                 id: row.get(0)?,
                 evidence_id: row.get(1)?,
-                run_id: row.get(2)?,
-                artifact_id: row.get(3)?,
-                source_path: row.get(4)?,
-                source_hash: row.get(5)?,
-                source_type: row.get(6)?,
-                created_at: row.get(7)?,
+                message_id: row.get(2)?,
+                run_id: row.get(3)?,
+                attachment_id: row.get(4)?,
+                source_path: row.get(5)?,
+                source_hash: row.get(6)?,
+                source_type: row.get(7)?,
+                created_at: row.get(8)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<EvidenceSource>>>()?;

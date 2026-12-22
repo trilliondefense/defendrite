@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
-
   interface GlobalEvidence {
     id: string;
     evidence_type:
@@ -24,14 +23,14 @@
   interface EvidenceSource {
     id: string;
     evidence_id: string;
+    message_id: number;
     run_id: string | null;
-    artifact_id: string | null;
+    attachment_id: string | null;
     source_path: string | null;
     source_hash: string | null;
-    source_type: 'file' | 'tool_output' | 'agent_finding' | 'manual' | 'other';
+    source_type: 'file' | 'manual' | 'agent_finding' | 'other';
     created_at: number;
   }
-
   let evidences = $state<GlobalEvidence[]>([]);
   let sources = $state<EvidenceSource[]>([]);
 
@@ -163,10 +162,8 @@
   <header class="page-header">
     <div>
       <h1>Evidence Library</h1>
-      <p>Centralized evidence collected across your investigations.</p>
+      <p>Centralized evidence collected across your conversations.</p>
     </div>
-
-    <button onclick={loadEvidences} disabled={isLoading}> ↻ Refresh </button>
   </header>
 
   <section class="overview">
@@ -190,7 +187,7 @@
     <div class="section-header">
       <div>
         <h2>All evidence</h2>
-        <p>Browse evidence and its associated sources.</p>
+        <p>Browse evidence and its associated messages and attachments.</p>
       </div>
     </div>
 
@@ -244,7 +241,7 @@
           <p>
             {search
               ? 'Try adjusting your search or filters.'
-              : 'Evidence collected during investigations will appear here.'}
+              : 'Evidence collected from your conversation attachments will appear here.'}
           </p>
         </div>
       {:else}
@@ -267,9 +264,7 @@
 
               <div class="evidence-info">
                 <div class="evidence-title">
-                  <strong>
-                    {getTypeLabel(evidence.evidence_type)}
-                  </strong>
+                  <strong>{getTypeLabel(evidence.evidence_type)}</strong>
 
                   <span
                     class="status"
@@ -415,12 +410,14 @@
                 {/if}
 
                 <div class="source-meta">
+                  <span>Message: {source.message_id}</span>
+
                   {#if source.run_id}
                     <span>Run: {source.run_id}</span>
                   {/if}
 
-                  {#if source.artifact_id}
-                    <span>Artifact: {source.artifact_id}</span>
+                  {#if source.attachment_id}
+                    <span>Attachment: {source.attachment_id}</span>
                   {/if}
                 </div>
 
@@ -958,6 +955,8 @@
 
   /* Sources */
 
+  /* Sources */
+
   .sources-section {
     margin-top: 8px;
     padding-top: 16px;
@@ -1025,6 +1024,10 @@
     gap: 10px;
     color: #89867d;
     font-size: 10px;
+  }
+
+  .source-meta span {
+    overflow-wrap: anywhere;
   }
 
   .source-card small {

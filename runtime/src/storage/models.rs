@@ -175,7 +175,6 @@ pub struct ToolCacheEntry {
     pub size_bytes: i64,
 }
 
-
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct GlobalEvidence {
     pub id: String,
@@ -193,8 +192,9 @@ pub struct GlobalEvidence {
 pub struct EvidenceSource {
     pub id: String,
     pub evidence_id: String,
+    pub message_id: i64,
     pub run_id: Option<String>,
-    pub artifact_id: Option<String>,
+    pub attachment_id: Option<String>,
     pub source_path: Option<String>,
     pub source_hash: Option<String>,
     pub source_type: String,

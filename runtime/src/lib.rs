@@ -343,6 +343,78 @@ pub fn get_active_conversations(app_handle: &AppHandle) -> Result<Vec<Conversati
         .map_err(|e| format!("Could not retrieve conversations: {e}"))
 }
 
+fn register_attachment_evidence(
+    conn: &rusqlite::Connection,
+    message_id: i64,
+    run_id: &str,
+    attachment: &Attachment,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use sha2::{Digest, Sha256};
+
+    // Calculate hash from actual file contents.
+    let file_bytes = std::fs::read(&attachment.path)?;
+
+    let content_hash = sha2::Sha256::digest(&file_bytes)
+    .iter()
+    .map(|byte| format!("{:02x}", byte))
+    .collect::<String>();
+
+    let now = storage::current_timestamp();
+
+    // Check whether this evidence already exists.
+    let existing = storage::get_global_evidence_by_hash(
+        conn,
+        &content_hash,
+    )?;
+
+    let evidence_id = match existing {
+        Some(evidence) => evidence.id,
+
+        None => {
+            let id = uuid::Uuid::new_v4().to_string();
+
+            let evidence = GlobalEvidence {
+                id: id.clone(),
+                evidence_type: "file".to_string(),
+                content_hash: Some(content_hash.clone()),
+                summary: attachment.name.clone(),
+                content_ref: Some(attachment.path.clone()),
+                status: "verified".to_string(),
+                metadata: Some(
+                    serde_json::json!({
+                        "name": attachment.name,
+                        "size": file_bytes.len(),
+                    })
+                    .to_string(),
+                ),
+                created_at: now,
+                updated_at: now,
+            };
+
+            storage::create_global_evidence(conn, &evidence)?;
+
+            id
+        }
+    };
+
+    // Record where this evidence was used.
+    let source = EvidenceSource {
+        id: uuid::Uuid::new_v4().to_string(),
+        evidence_id,
+        message_id,
+        run_id: Some(run_id.to_string()),
+        attachment_id: Some(attachment.id.clone()),
+        source_path: Some(attachment.path.clone()),
+        source_hash: Some(content_hash),
+        source_type: "file".to_string(),
+        created_at: now,
+    };
+
+    storage::create_evidence_source(conn, &source)?;
+
+    Ok(())
+}
+
 pub async fn handle_agent_request(
     prompt: &str,
     conversation_id: &str,
@@ -502,6 +574,23 @@ pub async fn handle_agent_request(
 
         if let Err(error) = storage::save_message_attachments(&db, user_message_id, attachments) {
             return emit_error(app_handle, &format!("Could not save attachments: {error}"));
+        }
+        // Register attachments in global evidence.
+        for attachment in attachments {
+            if let Err(error) = register_attachment_evidence(
+                &db,
+                user_message_id,
+                &run_id,
+                attachment,
+            ) {
+                return emit_error(
+                    app_handle,
+                    &format!(
+                        "Could not register evidence for {}: {error}",
+                        attachment.name
+                    ),
+                );
+            }
         }
 
         if let Err(error) = storage::set_input_message(&db, &run_id, user_message_id) {
