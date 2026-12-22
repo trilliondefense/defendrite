@@ -1,6 +1,8 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { emit, listen } from '@tauri-apps/api/event';
+      import {  type UnlistenFn } from '@tauri-apps/api/event';
+
   import { onMount, tick } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
   import { stat } from '@tauri-apps/plugin-fs';
@@ -9,11 +11,13 @@
   import ContinueChat from '#lib/components/ContinueChat.svelte';
 
   const conversationId = $derived(page.params.id ?? '');
+  let chatId = $derived(conversationId);
   let error = $state<string | null>(null);
   $effect(() => {
     // Explicitly read conversationId here so Svelte tracks it as a dependency.
     // Every time the URL changes to a new UUID, this effect reruns.
     const activeId = conversationId;
+    chatId =conversationId
 
     if (activeId) {
       loadMessages(activeId);
@@ -252,7 +256,8 @@ async function handleResumeAgent() {
       event.preventDefault();
       focusInput();
     }
-  }
+  }    let newStatus = $state('Waiting...');
+
 
   // --------------------------------------------------
   // GLOBAL STREAMING EVENT LISTENER
@@ -264,6 +269,20 @@ async function handleResumeAgent() {
 
     // Read model preference.
     modelName = localStorage.getItem('modelName');
+       let unlistenStatus: UnlistenFn;
+        async function setupListeners() {
+      // 1. Listen for the simple string event
+      unlistenStatus = await listen<string>('status-update', async (event) => {
+        newStatus = event.payload;
+        if(newStatus === "Done"){
+          await loadMessages();
+        }
+      });
+
+    }
+
+    setupListeners();
+
 
     // Listen for Gemini streaming tokens.
     listen<string>('agent-token', (event) => {
@@ -303,6 +322,8 @@ async function handleResumeAgent() {
 
     // Cleanup.
     return () => {
+            if (unlistenStatus) unlistenStatus();
+
       disposed = true;
 
       unlisten?.();
@@ -424,7 +445,6 @@ async function handleResumeAgent() {
       bind:canResumeRun
       bind:pendingToolCalls
       bind:isResuming
-
       />
     {/if}
   </div>

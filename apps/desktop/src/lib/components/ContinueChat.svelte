@@ -4,11 +4,12 @@
   import type { Attachment, DraftAttachment, Message, PendingToolCall } from '#lib/utils/types.ts';
   import { convertFileSrc } from '@tauri-apps/api/core';
     import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-  import { formatFileSize } from '#lib/utils/functions.ts';
+  import { formatFileSize, formatMessageContent } from '#lib/utils/functions.ts';
   import { onMount } from 'svelte';
   function renderMarkdown(content: string) {
     return DOMPurify.sanitize(marked.parse(content) as string);
   }
+  
 
   interface Props {
     handleSendMessage: (event: SubmitEvent) => void;
@@ -28,7 +29,6 @@
     isResuming?:boolean; 
     pendingToolCalls?:PendingToolCall[];
     handleResumeAgent: () => void;
-    
   }
 
   let {
@@ -48,7 +48,7 @@
     canResumeRun = $bindable(),
     isResuming = $bindable(),
     pendingToolCalls = $bindable(),
-    handleResumeAgent
+    handleResumeAgent,
   }: Props = $props();
     let status = $state('Waiting...');
   onMount(()=>{
@@ -68,19 +68,21 @@ return () => {
     };
 
   })
+
   
 </script>
 
 <main class="chat-conversation" bind:this={viewportElement}>
   <div class="message-list">
     {#each messages as msg (msg.id)}
+    {#if !msg.toolCalls}
       <div
         class="message-row"
         class:user={msg.role === 'user'}
         class:agent={msg.role === 'assistant'}
         class:tool={msg.role === 'tool'}
       >
-        {#if msg.role === 'assistant' && !msg.toolCalls}
+        {#if msg.role === 'assistant' }
           <img
             src="/favicon.png"
             alt="Agent"
@@ -91,9 +93,10 @@ return () => {
         <div class="message-content">
 
           <!-- Sender -->
-          {#if msg.role === 'user' || msg.role === 'assistant'}
+          {#if msg.role === 'user' || msg.role === 'assistant'|| msg.role === 'tool' }
             <div class="sender-label">
-              {msg.role === 'user' ? 'You' : 'Agent'}
+              {msg.role === 'tool' ? "Agent Called Tool":msg.role === 'user' ? 'You' : 'Agent'}
+
             </div>
           {/if}
 
@@ -245,7 +248,7 @@ return () => {
                       Output
                     </div>
 
-                    <pre>{msg.content}</pre>
+                    <pre>{formatMessageContent(msg.content)}</pre>
                   </div>
                 {/if}
 
@@ -255,6 +258,8 @@ return () => {
 
         </div>
       </div>
+    {/if}
+      
     {/each}
 
     <!-- Active agent status -->
