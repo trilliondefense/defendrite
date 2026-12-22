@@ -426,11 +426,22 @@ pub async fn handle_agent_request(
             return emit_error(app_handle, "Run does not belong to this conversation.");
         }
 
-        if let Err(error) =
-            crate::agent::recovery::resume_agent_run(app_handle, &mut db, existing_id)
-        {
-            return emit_error(app_handle, &error);
+        let run = match storage::get_agent_run(&db,existing_id) {
+            Ok(value) => value,
+            Err(error) => {
+                eprintln!("Could not retrieve conversations: {error}");
+                return emit_error(app_handle, "Could not retrieve conversations.");
+            }
+        };
+
+        if run.status != "running"{
+            if let Err(error) =
+                        crate::agent::recovery::resume_agent_run(app_handle, &mut db, existing_id)
+                    {
+                        return emit_error(app_handle, &error);
+                    }
         }
+        
 
         (
             existing_id.to_string(),
