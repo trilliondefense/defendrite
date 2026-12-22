@@ -443,197 +443,115 @@ pub fn open_db(path: &Path, key: &str) -> rusqlite::Result<Connection> {
     ",
     )?;
 
-    conn.execute_batch(
-        "
-        CREATE TABLE IF NOT EXISTS run_artifacts (
-            id TEXT PRIMARY KEY,
 
-            run_id TEXT NOT NULL,
-
-            tool_call_id TEXT,
-
-            artifact_type TEXT NOT NULL
-                CHECK (
-                    artifact_type IN (
-                        'file',
-                        'directory',
-                        'report',
-                        'finding',
-                        'other'
-                    )
-                ),
-
-            operation TEXT NOT NULL
-                CHECK (
-                    operation IN (
-                        'read',
-                        'created',
-                        'modified',
-                        'deleted'
-                    )
-                ),
-
-            artifact_path TEXT,
-
-            content_hash TEXT,
-
-            size_bytes INTEGER,
-
-            verification_status TEXT NOT NULL DEFAULT 'unverified'
-                CHECK (
-                    verification_status IN (
-                        'unverified',
-                        'verified',
-                        'missing',
-                        'modified',
-                        'stale'
-                    )
-                ),
-
-            metadata TEXT,
-
-            created_at INTEGER NOT NULL,
-            verified_at INTEGER,
-
-            FOREIGN KEY (run_id)
-                REFERENCES agent_runs(id)
-                ON DELETE CASCADE,
-
-            FOREIGN KEY (tool_call_id)
-                REFERENCES pending_tool_calls(id)
-                ON DELETE SET NULL
-        );
-
-    ",
-    )?;
-
-    conn.execute_batch(
-        "
-        
-        CREATE INDEX IF NOT EXISTS idx_run_artifacts_run
-           ON run_artifacts(run_id);   
-
-        CREATE INDEX IF NOT EXISTS idx_run_artifacts_hash
-          ON run_artifacts(content_hash);
-
-        CREATE INDEX IF NOT EXISTS idx_run_artifacts_tool
-           ON run_artifacts(tool_call_id);
-
-        CREATE INDEX IF NOT EXISTS idx_run_artifacts_status
-           ON run_artifacts(verification_status);
-    ",
-    )?;
 
     conn.execute_batch(
         "
         CREATE TABLE IF NOT EXISTS global_evidence (
-            id TEXT PRIMARY KEY,
+                id TEXT PRIMARY KEY,
 
-            evidence_type TEXT NOT NULL
-                CHECK (
-                    evidence_type IN (
-                        'file',
-                        'extracted_text',
-                        'image_analysis',
-                        'observation',
-                        'finding',
-                        'summary',
-                        'other'
-                    )
-                ),
+                evidence_type TEXT NOT NULL
+                    CHECK (
+                        evidence_type IN (
+                            'file',
+                            'extracted_text',
+                            'image_analysis',
+                            'observation',
+                            'finding',
+                            'summary',
+                            'other'
+                        )
+                    ),
 
-            content_hash TEXT,
+                content_hash TEXT,
 
-            summary TEXT NOT NULL,
+                summary TEXT NOT NULL,
 
-            content_ref TEXT,
+                content_ref TEXT,
 
-            status TEXT NOT NULL DEFAULT 'verified'
-                CHECK (
-                    status IN (
-                        'verified',
-                        'stale',
-                        'archived'
-                    )
-                ),
+                status TEXT NOT NULL DEFAULT 'verified'
+                    CHECK (
+                        status IN ('verified', 'stale', 'archived')
+                    ),
 
-            metadata TEXT,
+                metadata TEXT,
 
-            created_at INTEGER NOT NULL,
-            updated_at INTEGER NOT NULL
-        );
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_global_evidence_hash
+            ON global_evidence(content_hash);
+
+            CREATE INDEX IF NOT EXISTS idx_global_evidence_status
+            ON global_evidence(status);
+
+            CREATE INDEX IF NOT EXISTS idx_global_evidence_type
+            ON global_evidence(evidence_type);
 
     ",
     )?;
-
-    conn.execute_batch(
-        "
-        CREATE INDEX IF NOT EXISTS idx_global_evidence_hash
-        ON global_evidence(content_hash);
-
-        CREATE INDEX IF NOT EXISTS idx_global_evidence_status
-        ON global_evidence(status);
-
-        CREATE INDEX IF NOT EXISTS idx_global_evidence_type
-        ON global_evidence(evidence_type);
-    ",
-    )?;
+    
 
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS evidence_sources (
-            id TEXT PRIMARY KEY,
+                id TEXT PRIMARY KEY,
 
-            evidence_id TEXT NOT NULL,
+                evidence_id TEXT NOT NULL,
 
-            run_id TEXT,
+                message_id INTEGER NOT NULL,
 
-            artifact_id TEXT,
+                run_id TEXT,
 
-            source_path TEXT,
+                attachment_id TEXT,
 
-            source_hash TEXT,
+                source_path TEXT,
 
-            source_type TEXT NOT NULL
-                CHECK (
-                    source_type IN (
-                        'file',
-                        'tool_output',
-                        'agent_finding',
-                        'manual',
-                        'other'
-                    )
-                ),
+                source_hash TEXT,
 
-            created_at INTEGER NOT NULL,
+                source_type TEXT NOT NULL
+                    CHECK (
+                        source_type IN (
+                            'file',
+                            'manual',
+                            'agent_finding',
+                            'other'
+                        )
+                    ),
 
-            FOREIGN KEY (evidence_id)
-                REFERENCES global_evidence(id)
-                ON DELETE CASCADE,
+                created_at INTEGER NOT NULL,
 
-            FOREIGN KEY (run_id)
-                REFERENCES agent_runs(id)
-                ON DELETE SET NULL,
+                FOREIGN KEY (evidence_id)
+                    REFERENCES global_evidence(id)
+                    ON DELETE CASCADE,
 
-            FOREIGN KEY (artifact_id)
-                REFERENCES run_artifacts(id)
-                ON DELETE SET NULL
-        );
+                FOREIGN KEY (message_id)
+                    REFERENCES messages(id)
+                    ON DELETE CASCADE,
 
+                FOREIGN KEY (run_id)
+                    REFERENCES agent_runs(id)
+                    ON DELETE SET NULL,
+
+                FOREIGN KEY (attachment_id)
+                    REFERENCES message_attachments(id)
+                    ON DELETE SET NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_evidence_sources_evidence
+            ON evidence_sources(evidence_id);
+
+            CREATE INDEX IF NOT EXISTS idx_evidence_sources_message
+            ON evidence_sources(message_id);
+
+            CREATE INDEX IF NOT EXISTS idx_evidence_sources_run
+            ON evidence_sources(run_id);
+
+            CREATE INDEX IF NOT EXISTS idx_evidence_sources_hash
+            ON evidence_sources(source_hash);
     ",
     )?;
 
-    conn.execute_batch(
-        "
-        CREATE INDEX IF NOT EXISTS idx_evidence_sources_evidence
-        ON evidence_sources(evidence_id);
-
-        CREATE INDEX IF NOT EXISTS idx_evidence_sources_run
-        ON evidence_sources(run_id);
-
-        CREATE INDEX IF NOT EXISTS idx_evidence_sources_hash
-        ON evidence_sources(source_hash);
-    ",
-    )?;
 
     conn.execute_batch(
         "
@@ -2315,96 +2233,6 @@ pub fn skip_pending_tool(conn: &Connection, tool_call_id: &str) -> rusqlite::Res
     if affected == 0 {
         return Err(rusqlite::Error::QueryReturnedNoRows);
     }
-
-    Ok(())
-}
-
-pub fn get_run_artifacts(conn: &Connection, run_id: &str) -> rusqlite::Result<Vec<RunArtifact>> {
-    let mut stmt = conn.prepare(
-        "
-        SELECT
-            id, run_id, tool_call_id,
-            artifact_type, operation,
-            artifact_path, content_hash, size_bytes,
-            verification_status, metadata,
-            created_at, verified_at
-        FROM run_artifacts
-        WHERE run_id = ?1
-        ORDER BY created_at ASC
-        ",
-    )?;
-
-    let rows = stmt.query_map([run_id], |row| {
-        Ok(RunArtifact {
-            id: row.get(0)?,
-            run_id: row.get(1)?,
-            tool_call_id: row.get(2)?,
-            artifact_type: row.get(3)?,
-            operation: row.get(4)?,
-            artifact_path: row.get(5)?,
-            content_hash: row.get(6)?,
-            size_bytes: row.get(7)?,
-            verification_status: row.get(8)?,
-            metadata: row.get(9)?,
-            created_at: row.get(10)?,
-            verified_at: row.get(11)?,
-        })
-    })?;
-
-    rows.collect()
-}
-
-pub fn create_run_artifact(
-    conn: &Connection,
-    artifact: &RunArtifact,
-) -> rusqlite::Result<()> {
-    conn.execute(
-        "
-        INSERT INTO run_artifacts (
-            id, run_id, tool_call_id,
-            artifact_type, operation,
-            artifact_path, content_hash, size_bytes,
-            verification_status, metadata,
-            created_at, verified_at
-        )
-        VALUES (
-            ?1, ?2, ?3, ?4, ?5, ?6,
-            ?7, ?8, ?9, ?10, ?11, ?12
-        )
-        ",
-        rusqlite::params![
-            artifact.id,
-            artifact.run_id,
-            artifact.tool_call_id,
-            artifact.artifact_type,
-            artifact.operation,
-            artifact.artifact_path,
-            artifact.content_hash,
-            artifact.size_bytes,
-            artifact.verification_status,
-            artifact.metadata,
-            artifact.created_at,
-            artifact.verified_at,
-        ],
-    )?;
-
-    Ok(())
-}
-pub fn update_run_artifact_verification(
-    conn: &Connection,
-    artifact_id: &str,
-    status: &str,
-    verified_at: Option<i64>,
-) -> rusqlite::Result<()> {
-    conn.execute(
-        "
-        UPDATE run_artifacts
-        SET verification_status = ?1,
-            verified_at = ?2
-        WHERE id = ?3
-        ",
-        rusqlite::params![status, verified_at, artifact_id],
-    )?;
 
     Ok(())
 }
