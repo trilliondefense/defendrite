@@ -3,7 +3,10 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
-use crate::storage::models::{AgentRun, AgentStep,GlobalEvidence,EvidenceSource, PendingToolCall, RunArtifact, ToolCacheEntry};
+use crate::storage::models::{
+    AgentRun, AgentStep, EvidenceSource, GlobalEvidence, PendingToolCall, RunArtifact,
+    ToolCacheEntry,
+};
 
 use super::models::{Attachment, Conversation, Log, Message};
 
@@ -443,8 +446,6 @@ pub fn open_db(path: &Path, key: &str) -> rusqlite::Result<Connection> {
     ",
     )?;
 
-
-
     conn.execute_batch(
         "
         CREATE TABLE IF NOT EXISTS global_evidence (
@@ -491,7 +492,6 @@ pub fn open_db(path: &Path, key: &str) -> rusqlite::Result<Connection> {
 
     ",
     )?;
-    
 
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS evidence_sources (
@@ -551,7 +551,6 @@ pub fn open_db(path: &Path, key: &str) -> rusqlite::Result<Connection> {
             ON evidence_sources(source_hash);
     ",
     )?;
-
 
     conn.execute_batch(
         "
@@ -2342,15 +2341,12 @@ pub fn update_global_evidence_status(
             updated_at = ?2
         WHERE id = ?3
         ",
-        rusqlite::params![
-            status,
-            current_timestamp(),
-            evidence_id
-        ],
+        rusqlite::params![status, current_timestamp(), evidence_id],
     )?;
 
     Ok(())
-}pub fn get_evidence_sources(
+}
+pub fn get_evidence_sources(
     conn: &Connection,
     evidence_id: &str,
 ) -> rusqlite::Result<Vec<EvidenceSource>> {
@@ -2383,10 +2379,7 @@ pub fn update_global_evidence_status(
     rows.collect()
 }
 
-pub fn create_evidence_source(
-    conn: &Connection,
-    source: &EvidenceSource,
-) -> rusqlite::Result<()> {
+pub fn create_evidence_source(conn: &Connection, source: &EvidenceSource) -> rusqlite::Result<()> {
     conn.execute(
         "
         INSERT INTO evidence_sources (
@@ -2606,9 +2599,7 @@ pub fn save_tool_cache(conn: &Connection, entry: &ToolCacheEntry) -> rusqlite::R
 //         params![current_timestamp()],
 //     )
 // }
-pub fn list_global_evidences(
-    conn: &Connection,
-) -> rusqlite::Result<Vec<GlobalEvidence>> {
+pub fn list_global_evidences(conn: &Connection) -> rusqlite::Result<Vec<GlobalEvidence>> {
     let mut stmt = conn.prepare(
         "
         SELECT
@@ -2645,9 +2636,7 @@ pub fn list_global_evidences(
     Ok(evidences)
 }
 
-pub fn list_evidence_sources(
-    conn: &Connection,
-) -> rusqlite::Result<Vec<EvidenceSource>> {
+pub fn list_evidence_sources(conn: &Connection) -> rusqlite::Result<Vec<EvidenceSource>> {
     let mut stmt = conn.prepare(
         "
         SELECT

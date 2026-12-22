@@ -77,7 +77,7 @@ pub fn resume_agent_run(
     }
 
     // 7. Load artifacts.
-  
+
     // 8. Update run status.
     storage::update_run_status(conn, run_id, "running", None)
         .map_err(|e| format!("Could not update run status: {e}"))?;

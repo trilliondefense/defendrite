@@ -15,7 +15,8 @@ pub use mcp::types::McpTool;
 pub use playbooks::models::{Playbook, PlaybookContent};
 pub use reports::models::Report;
 pub use storage::models::{
-    AgentRun, AgentStep, Attachment, Conversation, Log, Message, PendingToolCall, RunArtifact,GlobalEvidence,EvidenceSource
+    AgentRun, AgentStep, Attachment, Conversation, EvidenceSource, GlobalEvidence, Log, Message,
+    PendingToolCall, RunArtifact,
 };
 
 // Resolve the shared MCP configuration file.
@@ -355,17 +356,14 @@ fn register_attachment_evidence(
     let file_bytes = std::fs::read(&attachment.path)?;
 
     let content_hash = sha2::Sha256::digest(&file_bytes)
-    .iter()
-    .map(|byte| format!("{:02x}", byte))
-    .collect::<String>();
+        .iter()
+        .map(|byte| format!("{:02x}", byte))
+        .collect::<String>();
 
     let now = storage::current_timestamp();
 
     // Check whether this evidence already exists.
-    let existing = storage::get_global_evidence_by_hash(
-        conn,
-        &content_hash,
-    )?;
+    let existing = storage::get_global_evidence_by_hash(conn, &content_hash)?;
 
     let evidence_id = match existing {
         Some(evidence) => evidence.id,
@@ -498,7 +496,7 @@ pub async fn handle_agent_request(
             return emit_error(app_handle, "Run does not belong to this conversation.");
         }
 
-        let run = match storage::get_agent_run(&db,existing_id) {
+        let run = match storage::get_agent_run(&db, existing_id) {
             Ok(value) => value,
             Err(error) => {
                 eprintln!("Could not retrieve conversations: {error}");
@@ -506,14 +504,13 @@ pub async fn handle_agent_request(
             }
         };
 
-        if run.status != "running"{
+        if run.status != "running" {
             if let Err(error) =
-                        crate::agent::recovery::resume_agent_run(app_handle, &mut db, existing_id)
-                    {
-                        return emit_error(app_handle, &error);
-                    }
+                crate::agent::recovery::resume_agent_run(app_handle, &mut db, existing_id)
+            {
+                return emit_error(app_handle, &error);
+            }
         }
-        
 
         (
             existing_id.to_string(),
@@ -577,12 +574,9 @@ pub async fn handle_agent_request(
         }
         // Register attachments in global evidence.
         for attachment in attachments {
-            if let Err(error) = register_attachment_evidence(
-                &db,
-                user_message_id,
-                &run_id,
-                attachment,
-            ) {
+            if let Err(error) =
+                register_attachment_evidence(&db, user_message_id, &run_id, attachment)
+            {
                 return emit_error(
                     app_handle,
                     &format!(
@@ -1593,12 +1587,11 @@ pub fn associate_run_input(
 }
 
 pub fn get_all_global_evidences(app_handle: &AppHandle) -> Result<Vec<GlobalEvidence>, String> {
-      let db = open_conversation_db(app_handle)?;
+    let db = open_conversation_db(app_handle)?;
     storage::list_global_evidences(&db).map_err(|e| format!("Could not retrieve playbooks: {e}"))
 }
 
 pub fn get_all_evidence_sources(app_handle: &AppHandle) -> Result<Vec<EvidenceSource>, String> {
-      let db = open_conversation_db(app_handle)?;
+    let db = open_conversation_db(app_handle)?;
     storage::list_evidence_sources(&db).map_err(|e| format!("Could not retrieve playbooks: {e}"))
 }
-

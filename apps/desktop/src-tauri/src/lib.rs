@@ -102,12 +102,16 @@ fn get_all_logs(app_handle: tauri::AppHandle) -> Result<Vec<runtime::Log>, Strin
 }
 
 #[tauri::command]
-fn get_all_evidence_sources(app_handle: tauri::AppHandle) -> Result<Vec<runtime::EvidenceSource>, String> {
+fn get_all_evidence_sources(
+    app_handle: tauri::AppHandle,
+) -> Result<Vec<runtime::EvidenceSource>, String> {
     runtime::get_all_evidence_sources(&app_handle)
 }
 
 #[tauri::command]
-fn get_all_global_evidences(app_handle: tauri::AppHandle) -> Result<Vec<runtime::GlobalEvidence>, String> {
+fn get_all_global_evidences(
+    app_handle: tauri::AppHandle,
+) -> Result<Vec<runtime::GlobalEvidence>, String> {
     runtime::get_all_global_evidences(&app_handle)
 }
 
