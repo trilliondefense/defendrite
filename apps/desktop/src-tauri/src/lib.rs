@@ -132,6 +132,15 @@ fn get_chat_messages(
     runtime::get_chat_messages(&app_handle, &conversation_id)
 }
 
+
+#[tauri::command]
+fn get_chat_messages_from_id(
+    from_message_id: i64,
+    app_handle: tauri::AppHandle,
+) -> Result<Vec<runtime::Message>, String> {
+    runtime::get_chat_messages_from_id(&app_handle, from_message_id)
+}
+
 // --------------------------------------------------
 // DELETE CHAT
 // --------------------------------------------------
@@ -520,6 +529,7 @@ pub fn run() {
             // Run input
             associate_run_input,
             get_recovery_info,
+            get_chat_messages_from_id,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

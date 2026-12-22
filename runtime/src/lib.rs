@@ -324,6 +324,16 @@ pub fn get_chat_messages(
         .map_err(|e| format!("Could not retrieve chat messages: {e}"))
 }
 
+pub fn get_chat_messages_from_id(
+    app_handle: &AppHandle,
+    from_message_id: i64,
+) -> Result<Vec<Message>, String> {
+    let db = open_conversation_db(app_handle)?;
+
+    storage::get_messages_from_id(&db, from_message_id)
+        .map_err(|e| format!("Could not retrieve chat messages: {e}"))
+}
+
 // Delete a selected conversation.
 pub fn delete_chat(app_handle: &AppHandle, conversation_id: &str) -> Result<(), String> {
     let db = open_conversation_db(app_handle)?;
