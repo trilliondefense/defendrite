@@ -3,7 +3,10 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
-use crate::storage::models::{AgentRun, AgentStep, PendingToolCall, RunArtifact, ToolCacheEntry};
+use crate::storage::models::{
+    AgentRun, AgentStep, EvidenceSource, GlobalEvidence, PendingToolCall,
+    ToolCacheEntry,
+};
 
 use super::models::{Attachment, Conversation, Log, Message};
 
@@ -445,193 +448,107 @@ pub fn open_db(path: &Path, key: &str) -> rusqlite::Result<Connection> {
 
     conn.execute_batch(
         "
-        CREATE TABLE IF NOT EXISTS run_artifacts (
-            id TEXT PRIMARY KEY,
-
-            run_id TEXT NOT NULL,
-
-            tool_call_id TEXT,
-
-            artifact_type TEXT NOT NULL
-                CHECK (
-                    artifact_type IN (
-                        'file',
-                        'directory',
-                        'report',
-                        'finding',
-                        'other'
-                    )
-                ),
-
-            operation TEXT NOT NULL
-                CHECK (
-                    operation IN (
-                        'read',
-                        'created',
-                        'modified',
-                        'deleted'
-                    )
-                ),
-
-            artifact_path TEXT,
-
-            content_hash TEXT,
-
-            size_bytes INTEGER,
-
-            verification_status TEXT NOT NULL DEFAULT 'unverified'
-                CHECK (
-                    verification_status IN (
-                        'unverified',
-                        'verified',
-                        'missing',
-                        'modified',
-                        'stale'
-                    )
-                ),
-
-            metadata TEXT,
-
-            created_at INTEGER NOT NULL,
-            verified_at INTEGER,
-
-            FOREIGN KEY (run_id)
-                REFERENCES agent_runs(id)
-                ON DELETE CASCADE,
-
-            FOREIGN KEY (tool_call_id)
-                REFERENCES pending_tool_calls(id)
-                ON DELETE SET NULL
-        );
-
-    ",
-    )?;
-
-    conn.execute_batch(
-        "
-        
-        CREATE INDEX IF NOT EXISTS idx_run_artifacts_run
-           ON run_artifacts(run_id);   
-
-        CREATE INDEX IF NOT EXISTS idx_run_artifacts_hash
-          ON run_artifacts(content_hash);
-
-        CREATE INDEX IF NOT EXISTS idx_run_artifacts_tool
-           ON run_artifacts(tool_call_id);
-
-        CREATE INDEX IF NOT EXISTS idx_run_artifacts_status
-           ON run_artifacts(verification_status);
-    ",
-    )?;
-
-    conn.execute_batch(
-        "
         CREATE TABLE IF NOT EXISTS global_evidence (
-            id TEXT PRIMARY KEY,
+                id TEXT PRIMARY KEY,
 
-            evidence_type TEXT NOT NULL
-                CHECK (
-                    evidence_type IN (
-                        'file',
-                        'extracted_text',
-                        'image_analysis',
-                        'observation',
-                        'finding',
-                        'summary',
-                        'other'
-                    )
-                ),
+                evidence_type TEXT NOT NULL
+                    CHECK (
+                        evidence_type IN (
+                            'file',
+                            'extracted_text',
+                            'image_analysis',
+                            'observation',
+                            'finding',
+                            'summary',
+                            'other'
+                        )
+                    ),
 
-            content_hash TEXT,
+                content_hash TEXT,
 
-            summary TEXT NOT NULL,
+                summary TEXT NOT NULL,
 
-            content_ref TEXT,
+                content_ref TEXT,
 
-            status TEXT NOT NULL DEFAULT 'verified'
-                CHECK (
-                    status IN (
-                        'verified',
-                        'stale',
-                        'archived'
-                    )
-                ),
+                status TEXT NOT NULL DEFAULT 'verified'
+                    CHECK (
+                        status IN ('verified', 'stale', 'archived')
+                    ),
 
-            metadata TEXT,
+                metadata TEXT,
 
-            created_at INTEGER NOT NULL,
-            updated_at INTEGER NOT NULL
-        );
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
 
-    ",
-    )?;
+            CREATE INDEX IF NOT EXISTS idx_global_evidence_hash
+            ON global_evidence(content_hash);
 
-    conn.execute_batch(
-        "
-        CREATE INDEX IF NOT EXISTS idx_global_evidence_hash
-        ON global_evidence(content_hash);
+            CREATE INDEX IF NOT EXISTS idx_global_evidence_status
+            ON global_evidence(status);
 
-        CREATE INDEX IF NOT EXISTS idx_global_evidence_status
-        ON global_evidence(status);
+            CREATE INDEX IF NOT EXISTS idx_global_evidence_type
+            ON global_evidence(evidence_type);
 
-        CREATE INDEX IF NOT EXISTS idx_global_evidence_type
-        ON global_evidence(evidence_type);
     ",
     )?;
 
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS evidence_sources (
-            id TEXT PRIMARY KEY,
+                id TEXT PRIMARY KEY,
 
-            evidence_id TEXT NOT NULL,
+                evidence_id TEXT NOT NULL,
 
-            run_id TEXT,
+                message_id INTEGER NOT NULL,
 
-            artifact_id TEXT,
+                run_id TEXT,
 
-            source_path TEXT,
+                attachment_id TEXT,
 
-            source_hash TEXT,
+                source_path TEXT,
 
-            source_type TEXT NOT NULL
-                CHECK (
-                    source_type IN (
-                        'file',
-                        'tool_output',
-                        'agent_finding',
-                        'manual',
-                        'other'
-                    )
-                ),
+                source_hash TEXT,
 
-            created_at INTEGER NOT NULL,
+                source_type TEXT NOT NULL
+                    CHECK (
+                        source_type IN (
+                            'file',
+                            'manual',
+                            'agent_finding',
+                            'other'
+                        )
+                    ),
 
-            FOREIGN KEY (evidence_id)
-                REFERENCES global_evidence(id)
-                ON DELETE CASCADE,
+                created_at INTEGER NOT NULL,
 
-            FOREIGN KEY (run_id)
-                REFERENCES agent_runs(id)
-                ON DELETE SET NULL,
+                FOREIGN KEY (evidence_id)
+                    REFERENCES global_evidence(id)
+                    ON DELETE CASCADE,
 
-            FOREIGN KEY (artifact_id)
-                REFERENCES run_artifacts(id)
-                ON DELETE SET NULL
-        );
+                FOREIGN KEY (message_id)
+                    REFERENCES messages(id)
+                    ON DELETE CASCADE,
 
-    ",
-    )?;
+                FOREIGN KEY (run_id)
+                    REFERENCES agent_runs(id)
+                    ON DELETE SET NULL,
 
-    conn.execute_batch(
-        "
-        CREATE INDEX IF NOT EXISTS idx_evidence_sources_evidence
-        ON evidence_sources(evidence_id);
+                FOREIGN KEY (attachment_id)
+                    REFERENCES message_attachments(id)
+                    ON DELETE SET NULL
+            );
 
-        CREATE INDEX IF NOT EXISTS idx_evidence_sources_run
-        ON evidence_sources(run_id);
+            CREATE INDEX IF NOT EXISTS idx_evidence_sources_evidence
+            ON evidence_sources(evidence_id);
 
-        CREATE INDEX IF NOT EXISTS idx_evidence_sources_hash
-        ON evidence_sources(source_hash);
+            CREATE INDEX IF NOT EXISTS idx_evidence_sources_message
+            ON evidence_sources(message_id);
+
+            CREATE INDEX IF NOT EXISTS idx_evidence_sources_run
+            ON evidence_sources(run_id);
+
+            CREATE INDEX IF NOT EXISTS idx_evidence_sources_hash
+            ON evidence_sources(source_hash);
     ",
     )?;
 
@@ -1013,110 +930,6 @@ pub fn list_active_conversations(conn: &Connection) -> rusqlite::Result<Vec<Conv
     Ok(conversations)
 }
 
-// Save one message to a particular conversation.
-// pub fn save_message(
-//     conn: &mut Connection,
-//     conversation_id: &str,
-//     role: &str,
-//     content: &str,
-// ) -> rusqlite::Result<()> {
-//     let tx = conn.transaction()?;
-
-//     let now = current_timestamp();
-
-//     tx.execute(
-//         "
-//         INSERT INTO messages
-//             (conversation_id, role, content, created_at)
-//         VALUES (?1, ?2, ?3, ?4)
-//         ",
-//         params![conversation_id, role, content, now],
-//     )?;
-
-//     let updated = tx.execute(
-//         "
-//         UPDATE conversations
-//         SET updated_at = ?1
-//         WHERE id = ?2
-//         ",
-//         params![now, conversation_id],
-//     )?;
-
-//     if updated == 0 {
-//         return Err(rusqlite::Error::QueryReturnedNoRows);
-//     }
-
-//     tx.commit()?;
-
-//     Ok(())
-// }
-
-// Save the complete user/model exchange atomically.
-// pub fn load_history(
-//     conn: &Connection,
-//     conversation_id: &str,
-// ) -> rusqlite::Result<Vec<Message>> {
-//     let mut stmt = conn.prepare(
-//         "
-//         SELECT id, conversation_id, role, content, created_at
-//         FROM messages
-//         WHERE conversation_id = ?1
-//         ORDER BY id ASC
-//         ",
-//     )?;
-
-//     let rows = stmt.query_map(params![conversation_id], |row| {
-//         Ok((
-//             row.get::<_, i64>(0)?,
-//             row.get::<_, String>(1)?,
-//             row.get::<_, String>(2)?,
-//             row.get::<_, String>(3)?,
-//             row.get::<_, i64>(4)?,
-//         ))
-//     })?;
-
-//     let mut messages = Vec::new();
-
-//     for row in rows {
-//         let (message_id, conversation_id, role, content, created_at) = row?;
-
-//         let mut attachment_stmt = conn.prepare(
-//             "
-//             SELECT id, message_id, name, path, size, mime_type, created_at
-//             FROM message_attachments
-//             WHERE message_id = ?1
-//             ORDER BY created_at ASC
-//             ",
-//         )?;
-
-//         let attachment_rows =
-//             attachment_stmt.query_map(params![message_id], |row| {
-//                 Ok(Attachment {
-//                     id: row.get(0)?,
-//                     message_id: row.get(1)?,
-//                     name: row.get(2)?,
-//                     path: row.get(3)?,
-//                     size: row.get(4)?,
-//                     mime_type: row.get(5)?,
-//                     created_at: row.get(6)?,
-//                 })
-//             })?;
-
-//         let attachments =
-//             attachment_rows.collect::<rusqlite::Result<Vec<_>>>()?;
-
-//         messages.push(Message {
-//             id: message_id,
-//             conversation_id,
-//             role,
-//             content,
-//             created_at,
-//             attachments,
-//         });
-//     }
-
-//     Ok(messages)
-// }
 
 pub fn save_message(
     conn: &Connection,
@@ -1151,105 +964,6 @@ pub fn save_message(
     Ok(conn.last_insert_rowid())
 }
 
-// pub fn save_exchange(
-//     conn: &mut Connection,
-//     conversation_id: &str,
-//     user_content: &str,
-//     model_content: &str,
-//     attachments: &[Attachment],
-// ) -> rusqlite::Result<()> {
-//     let tx = conn.transaction()?;
-
-//     let now = current_timestamp();
-
-//     // Verify that the conversation exists.
-//     let exists: bool = tx.query_row(
-//         "
-//         SELECT EXISTS(
-//             SELECT 1
-//             FROM conversations
-//             WHERE id = ?1
-//         )
-//         ",
-//         params![conversation_id],
-//         |row| row.get(0),
-//     )?;
-
-//     if !exists {
-//         return Err(rusqlite::Error::QueryReturnedNoRows);
-//     }
-
-//     // Save user message.
-//     tx.execute(
-//         "
-//         INSERT INTO messages (
-//             conversation_id,
-//             role,
-//             content,
-//             created_at
-//         )
-//         VALUES (?1, 'user', ?2, ?3)
-//         ",
-//         params![conversation_id, user_content, now],
-//     )?;
-
-//     let user_message_id = tx.last_insert_rowid();
-
-//     // Save attachments belonging to the user message.
-//     for attachment in attachments {
-//         tx.execute(
-//             "
-//             INSERT INTO message_attachments (
-//                 id,
-//                 message_id,
-//                 name,
-//                 path,
-//                 size,
-//                 mime_type,
-//                 created_at
-//             )
-//             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-//             ",
-//             params![
-//                 attachment.id,
-//                 user_message_id,
-//                 attachment.name,
-//                 attachment.path,
-//                 attachment.size,
-//                 attachment.mime_type,
-//                 now
-//             ],
-//         )?;
-//     }
-
-//     // Save model response.
-//     tx.execute(
-//         "
-//         INSERT INTO messages (
-//             conversation_id,
-//             role,
-//             content,
-//             created_at
-//         )
-//         VALUES (?1, 'model', ?2, ?3)
-//         ",
-//         params![conversation_id, model_content, now],
-//     )?;
-
-//     // Update conversation activity.
-//     tx.execute(
-//         "
-//         UPDATE conversations
-//         SET updated_at = ?1
-//         WHERE id = ?2
-//         ",
-//         params![now, conversation_id],
-//     )?;
-
-//     tx.commit()?;
-
-//     Ok(())
-// }
 pub fn delete_conversation(conn: &Connection, conversation_id: &str) -> rusqlite::Result<()> {
     conn.execute(
         "
@@ -1320,45 +1034,6 @@ pub fn get_attachments(conn: &Connection, message_id: i64) -> rusqlite::Result<V
     rows.collect()
 }
 
-// pub fn get_attachment(
-//     conn: &Connection,
-//     attachment_id: &str,
-// ) -> rusqlite::Result<Attachment> {
-//     conn.query_row(
-//         "
-//         SELECT id, message_id, name, path, size, mime_type, created_at
-//         FROM message_attachments
-//         WHERE id = ?1
-//         ",
-//         params![attachment_id],
-//         |row| {
-//             Ok(Attachment {
-//                 id: row.get(0)?,
-//                 message_id: row.get(1)?,
-//                 name: row.get(2)?,
-//                 path: row.get(3)?,
-//                 size: row.get(4)?,
-//                 mime_type: row.get(5)?,
-//                 created_at: row.get(6)?,
-//             })
-//         },
-//     )
-// }
-
-// pub fn delete_attachment(
-//     conn: &Connection,
-//     attachment_id: &str,
-// ) -> rusqlite::Result<()> {
-//     conn.execute(
-//         "
-//         DELETE FROM message_attachments
-//         WHERE id = ?1
-//         ",
-//         params![attachment_id],
-//     )?;
-
-//     Ok(())
-// }
 
 pub fn get_messages(conn: &Connection, conversation_id: &str) -> rusqlite::Result<Vec<Message>> {
     let mut stmt = conn.prepare(
@@ -1394,97 +1069,10 @@ pub fn get_messages(conn: &Connection, conversation_id: &str) -> rusqlite::Resul
     Ok(messages)
 }
 
-// pub fn get_message(
-//     conn: &Connection,
-//     message_id: i64,
-// ) -> rusqlite::Result<Message> {
-//     let mut message = conn.query_row(
-//         "
-//         SELECT id, conversation_id, role, content, created_at
-//         FROM messages
-//         WHERE id = ?1
-//         ",
-//         params![message_id],
-//         |row| {
-//             Ok(Message {
-//                 id: row.get(0)?,
-//                 conversation_id: row.get(1)?,
-//                 role: row.get(2)?,
-//                 content: row.get(3)?,
-//                 created_at: row.get(4)?,
-//                 attachments: Vec::new(),
-//             })
-//         },
-//     )?;
-
-//     message.attachments = get_attachments(conn, message.id)?;
-
-//     Ok(message)
-// }
-
-// pub fn delete_message(
-//     conn: &Connection,
-//     message_id: i64,
-// ) -> rusqlite::Result<()> {
-//     conn.execute(
-//         "
-//         DELETE FROM messages
-//         WHERE id = ?1
-//         ",
-//         params![message_id],
-//     )?;
-
-//     Ok(())
-// }
-
 pub fn load_history(conn: &Connection, conversation_id: &str) -> rusqlite::Result<Vec<Message>> {
     get_messages(conn, conversation_id)
 }
 
-// pub fn add_attachment(
-//     conn: &Connection,
-//     message_id: i64,
-//     attachment: &Attachment,
-// ) -> rusqlite::Result<()> {
-//     let now = current_timestamp();
-
-//     conn.execute(
-//         "
-//         INSERT INTO message_attachments
-//             (id, message_id, name, path, size, mime_type, created_at)
-//         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-//         ",
-//         params![
-//             attachment.id,
-//             message_id,
-//             attachment.name,
-//             attachment.path,
-//             attachment.size,
-//             attachment.mime_type,
-//             now,
-//         ],
-//     )?;
-
-//     Ok(())
-// }
-
-// pub fn increment_resume_count(conn: &Connection, run_id: &str) -> rusqlite::Result<()> {
-//     let affected = conn.execute(
-//         "
-//         UPDATE agent_runs
-//         SET resume_count = resume_count + 1,
-//             updated_at = ?1
-//         WHERE id = ?2
-//         ",
-//         params![current_timestamp(), run_id],
-//     )?;
-
-//     if affected == 0 {
-//         return Err(rusqlite::Error::QueryReturnedNoRows);
-//     }
-
-//     Ok(())
-// }
 pub fn is_cancellation_requested(conn: &Connection, run_id: &str) -> rusqlite::Result<bool> {
     conn.query_row(
         "
@@ -1497,27 +1085,6 @@ pub fn is_cancellation_requested(conn: &Connection, run_id: &str) -> rusqlite::R
     )
 }
 
-// pub fn update_execution_context(
-//     conn: &Connection,
-//     run_id: &str,
-//     execution_context: &str,
-// ) -> rusqlite::Result<()> {
-//     let affected = conn.execute(
-//         "
-//         UPDATE agent_runs
-//         SET execution_context = ?1,
-//             updated_at = ?2
-//         WHERE id = ?3
-//         ",
-//         params![execution_context, current_timestamp(), run_id],
-//     )?;
-
-//     if affected == 0 {
-//         return Err(rusqlite::Error::QueryReturnedNoRows);
-//     }
-
-//     Ok(())
-// }
 pub fn complete_run(
     conn: &mut Connection,
     run_id: &str,
@@ -2319,39 +1886,93 @@ pub fn skip_pending_tool(conn: &Connection, tool_call_id: &str) -> rusqlite::Res
     Ok(())
 }
 
-pub fn get_run_artifacts(conn: &Connection, run_id: &str) -> rusqlite::Result<Vec<RunArtifact>> {
-    let mut stmt = conn.prepare(
+pub fn get_global_evidence_by_hash(
+    conn: &Connection,
+    content_hash: &str,
+) -> rusqlite::Result<Option<GlobalEvidence>> {
+    conn.query_row(
         "
         SELECT
-            id, run_id, tool_call_id,
-            artifact_type, operation,
-            artifact_path, content_hash, size_bytes,
-            verification_status, metadata,
-            created_at, verified_at
-        FROM run_artifacts
-        WHERE run_id = ?1
-        ORDER BY created_at ASC
+            id, evidence_type, content_hash,
+            summary, content_ref, status,
+            metadata, created_at, updated_at
+        FROM global_evidence
+        WHERE content_hash = ?1
+          AND status = 'verified'
+        ORDER BY updated_at DESC
+        LIMIT 1
         ",
+        [content_hash],
+        |row| {
+            Ok(GlobalEvidence {
+                id: row.get(0)?,
+                evidence_type: row.get(1)?,
+                content_hash: row.get(2)?,
+                summary: row.get(3)?,
+                content_ref: row.get(4)?,
+                status: row.get(5)?,
+                metadata: row.get(6)?,
+                created_at: row.get(7)?,
+                updated_at: row.get(8)?,
+            })
+        },
+    )
+    .optional()
+}
+
+pub fn create_global_evidence(
+    conn: &Connection,
+    evidence: &GlobalEvidence,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "
+        INSERT INTO global_evidence (
+            id, evidence_type, content_hash,
+            summary, content_ref, status,
+            metadata, created_at, updated_at
+        )
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+        ",
+        rusqlite::params![
+            evidence.id,
+            evidence.evidence_type,
+            evidence.content_hash,
+            evidence.summary,
+            evidence.content_ref,
+            evidence.status,
+            evidence.metadata,
+            evidence.created_at,
+            evidence.updated_at,
+        ],
     )?;
 
-    let rows = stmt.query_map([run_id], |row| {
-        Ok(RunArtifact {
-            id: row.get(0)?,
-            run_id: row.get(1)?,
-            tool_call_id: row.get(2)?,
-            artifact_type: row.get(3)?,
-            operation: row.get(4)?,
-            artifact_path: row.get(5)?,
-            content_hash: row.get(6)?,
-            size_bytes: row.get(7)?,
-            verification_status: row.get(8)?,
-            metadata: row.get(9)?,
-            created_at: row.get(10)?,
-            verified_at: row.get(11)?,
-        })
-    })?;
+    Ok(())
+}
 
-    rows.collect()
+pub fn create_evidence_source(conn: &Connection, source: &EvidenceSource) -> rusqlite::Result<()> {
+    conn.execute(
+        "
+        INSERT INTO evidence_sources (
+            id, evidence_id, message_id,
+            run_id, attachment_id, source_path,
+            source_hash, source_type, created_at
+        )
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+        ",
+        rusqlite::params![
+            source.id,
+            source.evidence_id,
+            source.message_id,
+            source.run_id,
+            source.attachment_id,
+            source.source_path,
+            source.source_hash,
+            source.source_type,
+            source.created_at,
+        ],
+    )?;
+
+    Ok(())
 }
 
 pub fn get_tool_cache(
@@ -2468,51 +2089,76 @@ pub fn save_tool_cache(conn: &Connection, entry: &ToolCacheEntry) -> rusqlite::R
     Ok(())
 }
 
-// pub fn save_tool_cache_input(
-//     conn: &Connection,
-//     id: &str,
-//     cache_key: &str,
-//     input_path: Option<&str>,
-//     input_hash: &str,
-//     input_role: Option<&str>,
-// ) -> rusqlite::Result<()> {
-//     conn.execute(
-//         "
-//         INSERT INTO tool_cache_inputs (
-//             id, cache_key, input_path, input_hash, input_role
-//         )
-//         VALUES (?1, ?2, ?3, ?4, ?5)
-//         ",
-//         params![id, cache_key, input_path, input_hash, input_role],
-//     )?;
+pub fn list_global_evidences(conn: &Connection) -> rusqlite::Result<Vec<GlobalEvidence>> {
+    let mut stmt = conn.prepare(
+        "
+        SELECT
+            id,
+            evidence_type,
+            content_hash,
+            summary,
+            content_ref,
+            status,
+            metadata,
+            created_at,
+            updated_at
+        FROM global_evidence
+        ORDER BY created_at DESC, id DESC
+        ",
+    )?;
 
-//     Ok(())
-// }
+    let evidences = stmt
+        .query_map([], |row| {
+            Ok(GlobalEvidence {
+                id: row.get(0)?,
+                evidence_type: row.get(1)?,
+                content_hash: row.get(2)?,
+                summary: row.get(3)?,
+                content_ref: row.get(4)?,
+                status: row.get(5)?,
+                metadata: row.get(6)?,
+                created_at: row.get(7)?,
+                updated_at: row.get(8)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<GlobalEvidence>>>()?;
 
-// pub fn invalidate_tool_cache_by_input(
-//     conn: &Connection,
-//     input_hash: &str,
-// ) -> rusqlite::Result<usize> {
-//     conn.execute(
-//         "
-//         DELETE FROM tool_cache
-//         WHERE cache_key IN (
-//             SELECT cache_key
-//             FROM tool_cache_inputs
-//             WHERE input_hash = ?1
-//         )
-//         ",
-//         params![input_hash],
-//     )
-// }
+    Ok(evidences)
+}
 
-// pub fn delete_expired_tool_cache(conn: &Connection) -> rusqlite::Result<usize> {
-//     conn.execute(
-//         "
-//         DELETE FROM tool_cache
-//         WHERE expires_at IS NOT NULL
-//           AND expires_at <= ?1
-//         ",
-//         params![current_timestamp()],
-//     )
-// }
+pub fn list_evidence_sources(conn: &Connection) -> rusqlite::Result<Vec<EvidenceSource>> {
+    let mut stmt = conn.prepare(
+        "
+        SELECT
+            id,
+            evidence_id,
+            message_id,
+            run_id,
+            attachment_id,
+            source_path,
+            source_hash,
+            source_type,
+            created_at
+        FROM evidence_sources
+        ORDER BY created_at DESC, id DESC
+        ",
+    )?;
+
+    let sources = stmt
+        .query_map([], |row| {
+            Ok(EvidenceSource {
+                id: row.get(0)?,
+                evidence_id: row.get(1)?,
+                message_id: row.get(2)?,
+                run_id: row.get(3)?,
+                attachment_id: row.get(4)?,
+                source_path: row.get(5)?,
+                source_hash: row.get(6)?,
+                source_type: row.get(7)?,
+                created_at: row.get(8)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<EvidenceSource>>>()?;
+
+    Ok(sources)
+}

@@ -99,25 +99,6 @@ pub struct AgentStep {
     pub updated_at: i64,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct RunArtifact {
-    pub id: String,
-    pub run_id: String,
-    pub tool_call_id: Option<String>,
-
-    pub artifact_type: String,
-    pub operation: String,
-
-    pub artifact_path: Option<String>,
-    pub content_hash: Option<String>,
-    pub size_bytes: Option<i64>,
-
-    pub verification_status: String,
-    pub metadata: Option<String>,
-
-    pub created_at: i64,
-    pub verified_at: Option<i64>,
-}
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PendingToolCall {
@@ -173,4 +154,30 @@ pub struct ToolCacheEntry {
     pub last_accessed_at: i64,
     pub expires_at: Option<i64>,
     pub size_bytes: i64,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct GlobalEvidence {
+    pub id: String,
+    pub evidence_type: String,
+    pub content_hash: Option<String>,
+    pub summary: String,
+    pub content_ref: Option<String>,
+    pub status: String,
+    pub metadata: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct EvidenceSource {
+    pub id: String,
+    pub evidence_id: String,
+    pub message_id: i64,
+    pub run_id: Option<String>,
+    pub attachment_id: Option<String>,
+    pub source_path: Option<String>,
+    pub source_hash: Option<String>,
+    pub source_type: String,
+    pub created_at: i64,
 }

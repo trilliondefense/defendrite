@@ -102,6 +102,20 @@ fn get_all_logs(app_handle: tauri::AppHandle) -> Result<Vec<runtime::Log>, Strin
 }
 
 #[tauri::command]
+fn get_all_evidence_sources(
+    app_handle: tauri::AppHandle,
+) -> Result<Vec<runtime::EvidenceSource>, String> {
+    runtime::get_all_evidence_sources(&app_handle)
+}
+
+#[tauri::command]
+fn get_all_global_evidences(
+    app_handle: tauri::AppHandle,
+) -> Result<Vec<runtime::GlobalEvidence>, String> {
+    runtime::get_all_global_evidences(&app_handle)
+}
+
+#[tauri::command]
 fn list_active_chats(app_handle: tauri::AppHandle) -> Result<Vec<runtime::Conversation>, String> {
     runtime::get_active_conversations(&app_handle)
 }
@@ -369,14 +383,6 @@ fn finish_tool_attempt(
 }
 
 #[tauri::command]
-fn get_run_artifacts(
-    app_handle: tauri::AppHandle,
-    run_id: String,
-) -> Result<Vec<runtime::RunArtifact>, String> {
-    runtime::get_run_artifacts(&app_handle, &run_id)
-}
-
-#[tauri::command]
 fn start_agent_run(
     app_handle: tauri::AppHandle,
     run_id: String,
@@ -471,6 +477,8 @@ pub fn run() {
             list_chats,
             list_active_chats,
             get_all_logs,
+            get_all_evidence_sources,
+            get_all_global_evidences,
             get_chat_messages,
             delete_chat,
             delete_chat_before,
@@ -509,7 +517,6 @@ pub fn run() {
             start_tool_attempt,
             finish_tool_attempt,
             // Artifacts
-            get_run_artifacts,
             // Run input
             associate_run_input,
             get_recovery_info,

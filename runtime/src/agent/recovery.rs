@@ -77,8 +77,6 @@ pub fn resume_agent_run(
     }
 
     // 7. Load artifacts.
-    let artifacts = storage::get_run_artifacts(conn, run_id)
-        .map_err(|e| format!("Could not retrieve run artifacts: {e}"))?;
 
     // 8. Update run status.
     storage::update_run_status(conn, run_id, "running", None)
@@ -93,7 +91,7 @@ pub fn resume_agent_run(
             "conversation_id": run.conversation_id,
             "current_step": run.current_step,
             "resume_count": run.resume_count + 1,
-            "artifact_count": artifacts.len(),
+            "artifact_count": 0,
         }),
     );
 

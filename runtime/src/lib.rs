@@ -3,6 +3,7 @@ mod storage;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashSet;
+use sha2::{Digest};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_store::StoreExt;
 pub mod agent;
@@ -15,7 +16,8 @@ pub use mcp::types::McpTool;
 pub use playbooks::models::{Playbook, PlaybookContent};
 pub use reports::models::Report;
 pub use storage::models::{
-    AgentRun, AgentStep, Attachment, Conversation, Log, Message, PendingToolCall, RunArtifact,
+    AgentRun, AgentStep, Attachment, Conversation, EvidenceSource, GlobalEvidence, Log, Message,
+    PendingToolCall
 };
 
 // Resolve the shared MCP configuration file.
@@ -343,6 +345,74 @@ pub fn get_active_conversations(app_handle: &AppHandle) -> Result<Vec<Conversati
         .map_err(|e| format!("Could not retrieve conversations: {e}"))
 }
 
+fn register_attachment_evidence(
+    conn: &rusqlite::Connection,
+    message_id: i64,
+    run_id: &str,
+    attachment: &Attachment,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    
+    // Calculate hash from actual file contents.
+    let file_bytes = std::fs::read(&attachment.path)?;
+
+    let content_hash = sha2::Sha256::digest(&file_bytes)
+        .iter()
+        .map(|byte| format!("{:02x}", byte))
+        .collect::<String>();
+
+    let now = storage::current_timestamp();
+
+    // Check whether this evidence already exists.
+    let existing = storage::get_global_evidence_by_hash(conn, &content_hash)?;
+
+    let evidence_id = match existing {
+        Some(evidence) => evidence.id,
+
+        None => {
+            let id = uuid::Uuid::new_v4().to_string();
+
+            let evidence = GlobalEvidence {
+                id: id.clone(),
+                evidence_type: "file".to_string(),
+                content_hash: Some(content_hash.clone()),
+                summary: attachment.name.clone(),
+                content_ref: Some(attachment.path.clone()),
+                status: "verified".to_string(),
+                metadata: Some(
+                    serde_json::json!({
+                        "name": attachment.name,
+                        "size": file_bytes.len(),
+                    })
+                    .to_string(),
+                ),
+                created_at: now,
+                updated_at: now,
+            };
+
+            storage::create_global_evidence(conn, &evidence)?;
+
+            id
+        }
+    };
+
+    // Record where this evidence was used.
+    let source = EvidenceSource {
+        id: uuid::Uuid::new_v4().to_string(),
+        evidence_id,
+        message_id,
+        run_id: Some(run_id.to_string()),
+        attachment_id: Some(attachment.id.clone()),
+        source_path: Some(attachment.path.clone()),
+        source_hash: Some(content_hash),
+        source_type: "file".to_string(),
+        created_at: now,
+    };
+
+    storage::create_evidence_source(conn, &source)?;
+
+    Ok(())
+}
+
 pub async fn handle_agent_request(
     prompt: &str,
     conversation_id: &str,
@@ -426,10 +496,20 @@ pub async fn handle_agent_request(
             return emit_error(app_handle, "Run does not belong to this conversation.");
         }
 
-        if let Err(error) =
-            crate::agent::recovery::resume_agent_run(app_handle, &mut db, existing_id)
-        {
-            return emit_error(app_handle, &error);
+        let run = match storage::get_agent_run(&db, existing_id) {
+            Ok(value) => value,
+            Err(error) => {
+                eprintln!("Could not retrieve conversations: {error}");
+                return emit_error(app_handle, "Could not retrieve conversations.");
+            }
+        };
+
+        if run.status != "running" {
+            if let Err(error) =
+                crate::agent::recovery::resume_agent_run(app_handle, &mut db, existing_id)
+            {
+                return emit_error(app_handle, &error);
+            }
         }
 
         (
@@ -491,6 +571,20 @@ pub async fn handle_agent_request(
 
         if let Err(error) = storage::save_message_attachments(&db, user_message_id, attachments) {
             return emit_error(app_handle, &format!("Could not save attachments: {error}"));
+        }
+        // Register attachments in global evidence.
+        for attachment in attachments {
+            if let Err(error) =
+                register_attachment_evidence(&db, user_message_id, &run_id, attachment)
+            {
+                return emit_error(
+                    app_handle,
+                    &format!(
+                        "Could not register evidence for {}: {error}",
+                        attachment.name
+                    ),
+                );
+            }
         }
 
         if let Err(error) = storage::set_input_message(&db, &run_id, user_message_id) {
@@ -951,17 +1045,6 @@ pub fn skip_pending_tool(app_handle: &AppHandle, tool_call_id: &str) -> Result<(
 
     storage::skip_pending_tool(&db, tool_call_id)
         .map_err(|e| emit_error(app_handle, &format!("Could not skip pending tool: {e}")))
-}
-
-pub fn get_run_artifacts(app_handle: &AppHandle, run_id: &str) -> Result<Vec<RunArtifact>, String> {
-    let db = open_conversation_db(app_handle)?;
-
-    storage::get_run_artifacts(&db, run_id).map_err(|e| {
-        emit_error(
-            app_handle,
-            &format!("Could not retrieve run artifacts: {e}"),
-        )
-    })
 }
 
 pub fn cancel_agent_run(app_handle: &AppHandle, run_id: &str) -> Result<(), String> {
@@ -1501,4 +1584,14 @@ pub fn associate_run_input(
     })?;
 
     Ok(())
+}
+
+pub fn get_all_global_evidences(app_handle: &AppHandle) -> Result<Vec<GlobalEvidence>, String> {
+    let db = open_conversation_db(app_handle)?;
+    storage::list_global_evidences(&db).map_err(|e| format!("Could not retrieve playbooks: {e}"))
+}
+
+pub fn get_all_evidence_sources(app_handle: &AppHandle) -> Result<Vec<EvidenceSource>, String> {
+    let db = open_conversation_db(app_handle)?;
+    storage::list_evidence_sources(&db).map_err(|e| format!("Could not retrieve playbooks: {e}"))
 }

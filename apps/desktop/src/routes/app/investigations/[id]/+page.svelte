@@ -86,11 +86,9 @@
       { runId }
     );
 
-    consoleLogTerminal("PENDING TOOL CALLS ");
-    consoleLogTerminal(
-      JSON.stringify(pendingToolCalls,null,2) 
-    );
-    consoleLogTerminal(`INFO ${info}`);
+    if (status === "running"){
+      handleResumeAgent();
+    }
     
   } catch (error) {
     console.error('Recovery detection failed:', error);

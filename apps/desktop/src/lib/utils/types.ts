@@ -78,3 +78,34 @@ export interface PendingToolCall {
   created_at: number;
   updated_at: number;
 }
+export interface GlobalEvidence {
+  id: string;
+  evidence_type:
+    'file' | 'extracted_text' | 'image_analysis' | 'observation' | 'finding' | 'summary' | 'other';
+
+  content_hash: string | null;
+  summary: string;
+  content_ref: string | null;
+
+  status: 'verified' | 'stale' | 'archived';
+
+  metadata: string | null;
+
+  created_at: number;
+  updated_at: number;
+}
+
+export interface EvidenceSource {
+  id: string;
+  evidence_id: string;
+
+  run_id: string | null;
+  artifact_id: string | null;
+
+  source_path: string | null;
+  source_hash: string | null;
+
+  source_type: 'file' | 'tool_output' | 'agent_finding' | 'manual' | 'other';
+
+  created_at: number;
+}
