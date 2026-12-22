@@ -1,4 +1,5 @@
 use rusqlite::{params, Connection};
+use serde_json::Value;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
@@ -69,6 +70,9 @@ pub fn open_db(path: &Path, key: &str) -> rusqlite::Result<Connection> {
 
             tool_calls TEXT,
             tool_call_id TEXT,
+            tool_call_name TEXT,
+            tool_call_args TEXT,
+            
             metadata TEXT,
 
             created_at INTEGER NOT NULL DEFAULT 0,
@@ -936,7 +940,16 @@ pub fn save_message(
     content: &str,
     tool_calls: Option<&str>,
     tool_call_id: Option<&str>,
+    tool_call_name: Option<&str>,
+    tool_call_args: Option<&Value>,
 ) -> rusqlite::Result<i64> {
+    let args_json: Option<String> = tool_call_args
+    .map(|val| {
+        serde_json::to_string(val)
+            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+    })
+    .transpose()?;
+
     conn.execute(
         "
         INSERT INTO messages (
@@ -945,9 +958,11 @@ pub fn save_message(
             content,
             tool_calls,
             tool_call_id,
+            tool_call_name,
+            tool_call_args,
             created_at
         )
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6,?7, ?8)
         ",
         params![
             conversation_id,
@@ -955,6 +970,8 @@ pub fn save_message(
             content,
             tool_calls,
             tool_call_id,
+            tool_call_name,
+            args_json,
             current_timestamp()
         ],
     )?;
@@ -1035,14 +1052,20 @@ pub fn get_attachments(conn: &Connection, message_id: i64) -> rusqlite::Result<V
 pub fn get_messages(conn: &Connection, conversation_id: &str) -> rusqlite::Result<Vec<Message>> {
     let mut stmt = conn.prepare(
             "
-            SELECT id, conversation_id, role, content, tool_calls, tool_call_id, metadata, created_at
+            SELECT id, conversation_id, role, content, tool_calls, tool_call_id, tool_call_name, tool_call_args, metadata, created_at
             FROM messages
             WHERE conversation_id = ?1
             ORDER BY id ASC
             ",
         )?;
 
+
         let rows = stmt.query_map(params![conversation_id], |row| {
+
+            let raw_args: Option<String> = row.get(7)?;
+            let tool_call_args = raw_args
+            .as_deref()
+            .and_then(|s| serde_json::from_str::<Value>(s).ok());
             Ok(Message {
                 id: row.get(0)?,
                 conversation_id: row.get(1)?,
@@ -1050,8 +1073,10 @@ pub fn get_messages(conn: &Connection, conversation_id: &str) -> rusqlite::Resul
                 content: row.get(3)?,
                 tool_calls: row.get(4)?,
                 tool_call_id: row.get(5)?,
-                metadata: row.get(6)?,
-                created_at: row.get(7)?,
+                tool_call_name: row.get(6)?,
+                tool_call_args,
+                metadata: row.get(8)?,
+                created_at: row.get(9)?,
                 attachments: Vec::new(),
             })
         })?;

@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,7 +21,9 @@ pub struct Message {
     pub role: String,
     pub content: String,
     pub tool_calls: Option<String>,
-    pub tool_call_id: Option<String>,
+    pub tool_call_id: Option<String>,    
+    pub tool_call_name: Option<String>,    
+    pub tool_call_args: Option<Value>,
     pub metadata: Option<String>,
     pub created_at: i64,
     pub attachments: Vec<Attachment>,

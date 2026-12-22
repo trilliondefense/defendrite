@@ -438,6 +438,7 @@ pub async fn run(
                 &response_text,
                 tool_calls_json.as_deref(),
                 None,
+                None,None
             )?;
             // storage::save_message(
             //     &db,
@@ -617,6 +618,8 @@ pub async fn run(
             };
 
             let mut attempt_id: Option<String> = None;
+            let current_tool_call_name = name.clone();
+            let current_tool_call_args = args.clone();
 
             let (response_body, tool_status, attempt_status, error_text) =
                 if let Some(cached) = cached_result {
@@ -651,7 +654,6 @@ pub async fn run(
                     }
 
                     attempt_id = Some(new_attempt_id);
-
                     let tool_result = mcp_manager
                         .execute_tool(&server_name, &name, args.clone())
                         .await;
@@ -757,6 +759,10 @@ pub async fn run(
                     &result_json,
                     None,
                     Some(&tool_call_id),
+                    Some(&current_tool_call_name),
+                    Some(&current_tool_call_args)
+                    
+                    
                 )?;
 
                 storage::update_run_status(&db, run_id, "running", None)?;

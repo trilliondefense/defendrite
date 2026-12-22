@@ -555,7 +555,7 @@ pub async fn handle_agent_request(
         }
 
         let user_message_id =
-            match storage::save_message(&db, conversation_id, "user", prompt, None, None) {
+            match storage::save_message(&db, conversation_id, "user", prompt, None, None,None,None) {
                 Ok(id) => id,
                 Err(error) => {
                     let _ = storage::update_run_status(
@@ -746,6 +746,9 @@ pub async fn handle_agent_request(
             println!("Recovering tool: {}", call.tool_name);
 
             // Execute existing pending tool call.
+
+            let current_tool_call_name = call.tool_name.clone();
+            let current_tool_call_args = args.clone();  
             let tool_result = mcp_manager
                 .execute_tool(&call.server_name, &call.tool_name, args.clone())
                 .await;
@@ -836,6 +839,7 @@ pub async fn handle_agent_request(
                     "tool_call_id": call.id
                 });
 
+
                 if let Err(error) = storage::save_message(
                     &db,
                     conversation_id,
@@ -843,6 +847,9 @@ pub async fn handle_agent_request(
                     &tool_message.to_string(),
                     None,
                     Some(&call.id),
+                    Some(&current_tool_call_name),
+                    Some(&current_tool_call_args)
+                    
                 ) {
                     return emit_error(app_handle, &format!("Could not save tool result: {error}"));
                 }

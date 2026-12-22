@@ -26,6 +26,8 @@ export interface Message {
   content: string;
   toolCalls?: string | null;
   toolCallId?: string | null;
+  toolCallName?: string | null;
+  toolCallArgs?: Record<string, unknown> | null;
   metadata?: string | null;
   createdAt: number;
   attachments: Attachment[];
