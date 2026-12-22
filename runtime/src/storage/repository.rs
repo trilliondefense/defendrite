@@ -2390,6 +2390,24 @@ pub fn create_run_artifact(
 
     Ok(())
 }
+pub fn update_run_artifact_verification(
+    conn: &Connection,
+    artifact_id: &str,
+    status: &str,
+    verified_at: Option<i64>,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "
+        UPDATE run_artifacts
+        SET verification_status = ?1,
+            verified_at = ?2
+        WHERE id = ?3
+        ",
+        rusqlite::params![status, verified_at, artifact_id],
+    )?;
+
+    Ok(())
+}
 
 pub fn get_tool_cache(
     conn: &Connection,
