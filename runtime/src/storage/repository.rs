@@ -2354,6 +2354,43 @@ pub fn get_run_artifacts(conn: &Connection, run_id: &str) -> rusqlite::Result<Ve
     rows.collect()
 }
 
+pub fn create_run_artifact(
+    conn: &Connection,
+    artifact: &RunArtifact,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "
+        INSERT INTO run_artifacts (
+            id, run_id, tool_call_id,
+            artifact_type, operation,
+            artifact_path, content_hash, size_bytes,
+            verification_status, metadata,
+            created_at, verified_at
+        )
+        VALUES (
+            ?1, ?2, ?3, ?4, ?5, ?6,
+            ?7, ?8, ?9, ?10, ?11, ?12
+        )
+        ",
+        rusqlite::params![
+            artifact.id,
+            artifact.run_id,
+            artifact.tool_call_id,
+            artifact.artifact_type,
+            artifact.operation,
+            artifact.artifact_path,
+            artifact.content_hash,
+            artifact.size_bytes,
+            artifact.verification_status,
+            artifact.metadata,
+            artifact.created_at,
+            artifact.verified_at,
+        ],
+    )?;
+
+    Ok(())
+}
+
 pub fn get_tool_cache(
     conn: &Connection,
     server_name: &str,
