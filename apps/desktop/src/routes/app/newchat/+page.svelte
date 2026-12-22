@@ -268,7 +268,7 @@
       const agentMessage: Message = {
         id: agentMessageId,
         conversationId: chatId,
-        role: 'model',
+        role: "assistant",
         content: '',
         createdAt: now,
         attachments: [],
