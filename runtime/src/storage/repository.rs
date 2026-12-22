@@ -3,7 +3,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
-use crate::storage::models::{AgentRun, AgentStep, PendingToolCall, RunArtifact, ToolCacheEntry};
+use crate::storage::models::{AgentRun, AgentStep,GlobalEvidence,EvidenceSource, PendingToolCall, RunArtifact, ToolCacheEntry};
 
 use super::models::{Attachment, Conversation, Log, Message};
 
@@ -2516,3 +2516,78 @@ pub fn save_tool_cache(conn: &Connection, entry: &ToolCacheEntry) -> rusqlite::R
 //         params![current_timestamp()],
 //     )
 // }
+pub fn list_global_evidences(
+    conn: &Connection,
+) -> rusqlite::Result<Vec<GlobalEvidence>> {
+    let mut stmt = conn.prepare(
+        "
+        SELECT
+            id,
+            evidence_type,
+            content_hash,
+            summary,
+            content_ref,
+            status,
+            metadata,
+            created_at,
+            updated_at
+        FROM global_evidence
+        ORDER BY created_at DESC, id DESC
+        ",
+    )?;
+
+    let evidences = stmt
+        .query_map([], |row| {
+            Ok(GlobalEvidence {
+                id: row.get(0)?,
+                evidence_type: row.get(1)?,
+                content_hash: row.get(2)?,
+                summary: row.get(3)?,
+                content_ref: row.get(4)?,
+                status: row.get(5)?,
+                metadata: row.get(6)?,
+                created_at: row.get(7)?,
+                updated_at: row.get(8)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<GlobalEvidence>>>()?;
+
+    Ok(evidences)
+}
+
+pub fn list_evidence_sources(
+    conn: &Connection,
+) -> rusqlite::Result<Vec<EvidenceSource>> {
+    let mut stmt = conn.prepare(
+        "
+        SELECT
+            id,
+            evidence_id,
+            run_id,
+            artifact_id,
+            source_path,
+            source_hash,
+            source_type,
+            created_at
+        FROM evidence_sources
+        ORDER BY created_at DESC, id DESC
+        ",
+    )?;
+
+    let sources = stmt
+        .query_map([], |row| {
+            Ok(EvidenceSource {
+                id: row.get(0)?,
+                evidence_id: row.get(1)?,
+                run_id: row.get(2)?,
+                artifact_id: row.get(3)?,
+                source_path: row.get(4)?,
+                source_hash: row.get(5)?,
+                source_type: row.get(6)?,
+                created_at: row.get(7)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<EvidenceSource>>>()?;
+
+    Ok(sources)
+}
