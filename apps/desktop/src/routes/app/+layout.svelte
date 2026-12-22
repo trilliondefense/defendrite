@@ -45,12 +45,17 @@
       keywords: 'settings appearance',
       shortcut: 'u',
     },
-    { label: 'Evidence', href: '/app/evidences', svgIcon: helpIcon, keywords: 'evidence', shortcut: 'i' },
+    {
+      label: 'Evidence',
+      href: '/app/evidences',
+      svgIcon: helpIcon,
+      keywords: 'evidence',
+      shortcut: 'i',
+    },
 
-    { label: 'Tools', href: '/app/tools', svgIcon: toolsIcon, keywords: 'tools', shortcut: 'm' },
+    // { label: 'Tools', href: '/app/tools', svgIcon: toolsIcon, keywords: 'tools', shortcut: 'm' },
     { label: 'Logs', href: '/app/logs', svgIcon: logsIcon, keywords: 'logd', shortcut: '[' },
     { label: 'Help', href: '/app/help', svgIcon: helpIcon, keywords: 'help', shortcut: 'i' },
-
   ];
   $effect(() => {
     loadChats();

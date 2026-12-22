@@ -1,4 +1,3 @@
-
 <script lang="ts">
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
@@ -29,12 +28,7 @@
     artifact_id: string | null;
     source_path: string | null;
     source_hash: string | null;
-    source_type:
-      | 'file'
-      | 'tool_output'
-      | 'agent_finding'
-      | 'manual'
-      | 'other';
+    source_type: 'file' | 'tool_output' | 'agent_finding' | 'manual' | 'other';
     created_at: number;
   }
 
@@ -66,7 +60,7 @@
     try {
       const [evidenceData, sourceData] = await Promise.all([
         invoke<GlobalEvidence[]>('get_all_global_evidences'),
-        invoke<EvidenceSource[]>('get_all_evidence_sources')
+        invoke<EvidenceSource[]>('get_all_evidence_sources'),
       ]);
 
       evidences = evidenceData;
@@ -87,14 +81,12 @@
       month: 'short',
       day: 'numeric',
       hour: '2-digit',
-      minute: '2-digit'
+      minute: '2-digit',
     }).format(new Date(timestamp * 1000));
   }
 
   function getSources(evidenceId: string): EvidenceSource[] {
-    return sources.filter(
-      source => source.evidence_id === evidenceId
-    );
+    return sources.filter((source) => source.evidence_id === evidenceId);
   }
 
   function getTypeLabel(type: string): string {
@@ -114,7 +106,7 @@
   let filteredEvidences = $derived.by(() => {
     const query = search.trim().toLowerCase();
 
-    let result = evidences.filter(evidence => {
+    let result = evidences.filter((evidence) => {
       const matchesSearch =
         !query ||
         evidence.id.toLowerCase().includes(query) ||
@@ -122,13 +114,9 @@
         evidence.evidence_type.includes(query) ||
         (evidence.content_ref?.toLowerCase().includes(query) ?? false);
 
-      const matchesType =
-        typeFilter === 'all' ||
-        evidence.evidence_type === typeFilter;
+      const matchesType = typeFilter === 'all' || evidence.evidence_type === typeFilter;
 
-      const matchesStatus =
-        statusFilter === 'all' ||
-        evidence.status === statusFilter;
+      const matchesStatus = statusFilter === 'all' || evidence.status === statusFilter;
 
       return matchesSearch && matchesType && matchesStatus;
     });
@@ -148,28 +136,17 @@
     return result;
   });
 
-  let totalPages = $derived(
-    Math.max(1, Math.ceil(filteredEvidences.length / pageSize))
-  );
+  let totalPages = $derived(Math.max(1, Math.ceil(filteredEvidences.length / pageSize)));
 
   let paginatedEvidences = $derived(
-    filteredEvidences.slice(
-      (currentPage - 1) * pageSize,
-      currentPage * pageSize
-    )
+    filteredEvidences.slice((currentPage - 1) * pageSize, currentPage * pageSize)
   );
 
-  let verifiedCount = $derived(
-    evidences.filter(e => e.status === 'verified').length
-  );
+  let verifiedCount = $derived(evidences.filter((e) => e.status === 'verified').length);
 
-  let staleCount = $derived(
-    evidences.filter(e => e.status === 'stale').length
-  );
+  let staleCount = $derived(evidences.filter((e) => e.status === 'stale').length);
 
-  let archivedCount = $derived(
-    evidences.filter(e => e.status === 'archived').length
-  );
+  let archivedCount = $derived(evidences.filter((e) => e.status === 'archived').length);
 
   let sourceCount = $derived(sources.length);
 
@@ -182,14 +159,6 @@
   });
 </script>
 
-<svelte:head>
-  <title>Evidence Library</title>
-  <meta
-    name="description"
-    content="Browse and manage forensic investigation evidence."
-  />
-</svelte:head>
-
 <div class="evidences-page">
   <header class="page-header">
     <div>
@@ -197,9 +166,7 @@
       <p>Centralized evidence collected across your investigations.</p>
     </div>
 
-    <button onclick={loadEvidences} disabled={isLoading}>
-      ↻ Refresh
-    </button>
+    <button onclick={loadEvidences} disabled={isLoading}> ↻ Refresh </button>
   </header>
 
   <section class="overview">
@@ -262,16 +229,12 @@
 
     <div class="evidence-list">
       {#if isLoading}
-        <div class="empty-state">
-          Loading evidence...
-        </div>
-
+        <div class="empty-state">Loading evidence...</div>
       {:else if error}
         <div class="empty-state">
           <p>{error}</p>
           <button onclick={loadEvidences}>Try again</button>
         </div>
-
       {:else if filteredEvidences.length === 0}
         <div class="empty-state">
           <div>◈</div>
@@ -284,7 +247,6 @@
               : 'Evidence collected during investigations will appear here.'}
           </p>
         </div>
-
       {:else}
         {#each paginatedEvidences as evidence (evidence.id)}
           <article class="evidence-card">
@@ -309,9 +271,12 @@
                     {getTypeLabel(evidence.evidence_type)}
                   </strong>
 
-                  <span class="status" class:verified={evidence.status === 'verified'}
+                  <span
+                    class="status"
+                    class:verified={evidence.status === 'verified'}
                     class:stale={evidence.status === 'stale'}
-                    class:archived={evidence.status === 'archived'}>
+                    class:archived={evidence.status === 'archived'}
+                  >
                     {evidence.status}
                   </span>
                 </div>
@@ -328,10 +293,7 @@
               </div>
             </div>
 
-            <button
-              class="details-button"
-              onclick={() => openDetails(evidence)}
-            >
+            <button class="details-button" onclick={() => openDetails(evidence)}>
               View details ↗
             </button>
           </article>
@@ -348,21 +310,11 @@
         </span>
 
         <div class="pagination">
-          <button
-            disabled={currentPage === 1}
-            onclick={() => currentPage--}
-          >
-            Previous
-          </button>
+          <button disabled={currentPage === 1} onclick={() => currentPage--}> Previous </button>
 
           <span>{currentPage} / {totalPages}</span>
 
-          <button
-            disabled={currentPage >= totalPages}
-            onclick={() => currentPage++}
-          >
-            Next
-          </button>
+          <button disabled={currentPage >= totalPages} onclick={() => currentPage++}> Next </button>
         </div>
       </footer>
     {/if}
@@ -379,12 +331,7 @@
       }
     }}
   >
-    <section
-      class="details-dialog"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="dialog-title"
-    >
+    <section class="details-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
       <header class="dialog-header">
         <div>
           <span>EVIDENCE DETAILS</span>
@@ -393,21 +340,17 @@
           </h2>
         </div>
 
-        <button
-          class="close-button"
-          onclick={closeDetails}
-          aria-label="Close dialog"
-        >
-          ×
-        </button>
+        <button class="close-button" onclick={closeDetails} aria-label="Close dialog"> × </button>
       </header>
 
       <div class="dialog-content">
         <div class="detail-status">
-          <span class="status"
+          <span
+            class="status"
             class:verified={selectedEvidence.status === 'verified'}
             class:stale={selectedEvidence.status === 'stale'}
-            class:archived={selectedEvidence.status === 'archived'}>
+            class:archived={selectedEvidence.status === 'archived'}
+          >
             {selectedEvidence.status}
           </span>
         </div>
@@ -496,7 +439,6 @@
     </section>
   </div>
 {/if}
-
 
 <style>
   :global(*) {
