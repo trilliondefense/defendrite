@@ -176,7 +176,7 @@ pub struct ToolCacheEntry {
 }
 
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct GlobalEvidence {
     pub id: String,
     pub evidence_type: String,
@@ -189,7 +189,7 @@ pub struct GlobalEvidence {
     pub updated_at: i64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct EvidenceSource {
     pub id: String,
     pub evidence_id: String,
