@@ -2409,6 +2409,119 @@ pub fn update_run_artifact_verification(
     Ok(())
 }
 
+pub fn get_global_evidence(
+    conn: &Connection,
+    evidence_id: &str,
+) -> rusqlite::Result<Option<GlobalEvidence>> {
+    conn.query_row(
+        "
+        SELECT
+            id, evidence_type, content_hash,
+            summary, content_ref, status,
+            metadata, created_at, updated_at
+        FROM global_evidence
+        WHERE id = ?1
+        ",
+        [evidence_id],
+        |row| {
+            Ok(GlobalEvidence {
+                id: row.get(0)?,
+                evidence_type: row.get(1)?,
+                content_hash: row.get(2)?,
+                summary: row.get(3)?,
+                content_ref: row.get(4)?,
+                status: row.get(5)?,
+                metadata: row.get(6)?,
+                created_at: row.get(7)?,
+                updated_at: row.get(8)?,
+            })
+        },
+    )
+    .optional()
+}
+pub fn get_global_evidence_by_hash(
+    conn: &Connection,
+    content_hash: &str,
+) -> rusqlite::Result<Option<GlobalEvidence>> {
+    conn.query_row(
+        "
+        SELECT
+            id, evidence_type, content_hash,
+            summary, content_ref, status,
+            metadata, created_at, updated_at
+        FROM global_evidence
+        WHERE content_hash = ?1
+          AND status = 'verified'
+        ORDER BY updated_at DESC
+        LIMIT 1
+        ",
+        [content_hash],
+        |row| {
+            Ok(GlobalEvidence {
+                id: row.get(0)?,
+                evidence_type: row.get(1)?,
+                content_hash: row.get(2)?,
+                summary: row.get(3)?,
+                content_ref: row.get(4)?,
+                status: row.get(5)?,
+                metadata: row.get(6)?,
+                created_at: row.get(7)?,
+                updated_at: row.get(8)?,
+            })
+        },
+    )
+    .optional()
+}
+pub fn create_global_evidence(
+    conn: &Connection,
+    evidence: &GlobalEvidence,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "
+        INSERT INTO global_evidence (
+            id, evidence_type, content_hash,
+            summary, content_ref, status,
+            metadata, created_at, updated_at
+        )
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+        ",
+        rusqlite::params![
+            evidence.id,
+            evidence.evidence_type,
+            evidence.content_hash,
+            evidence.summary,
+            evidence.content_ref,
+            evidence.status,
+            evidence.metadata,
+            evidence.created_at,
+            evidence.updated_at,
+        ],
+    )?;
+
+    Ok(())
+}
+pub fn update_global_evidence_status(
+    conn: &Connection,
+    evidence_id: &str,
+    status: &str,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "
+        UPDATE global_evidence
+        SET status = ?1,
+            updated_at = ?2
+        WHERE id = ?3
+        ",
+        rusqlite::params![
+            status,
+            current_timestamp(),
+            evidence_id
+        ],
+    )?;
+
+    Ok(())
+}
+
 pub fn get_tool_cache(
     conn: &Connection,
     server_name: &str,
