@@ -1049,6 +1049,50 @@ pub fn get_attachments(conn: &Connection, message_id: i64) -> rusqlite::Result<V
     rows.collect()
 }
 
+
+pub fn get_messages_from_id(
+    conn: &Connection,
+    from_message_id: i64,
+) -> rusqlite::Result<Vec<Message>> {
+    let mut stmt = conn.prepare(
+        "
+        SELECT id, conversation_id, role, content, tool_calls, tool_call_id, tool_call_name,tool_call_args, metadata, created_at
+        FROM messages
+        WHERE conversation_id = (
+            SELECT conversation_id
+            FROM messages
+            WHERE id = ?1
+        )
+        AND id >= ?1
+        ORDER BY id ASC
+        ",
+    )?;
+
+    let rows = stmt.query_map(params![from_message_id], |row| {
+        let raw_args: Option<String> = row.get(7)?;
+        let tool_call_args = raw_args
+            .as_deref()
+            .and_then(|s| serde_json::from_str::<Value>(s).ok());
+
+        Ok(Message {
+            id: row.get(0)?,
+            conversation_id: row.get(1)?,
+            role: row.get(2)?,
+            content: row.get(3)?,
+            tool_calls: row.get(4)?,
+            tool_call_id: row.get(5)?,
+            tool_call_name:row.get(6)?,
+            tool_call_args,
+            metadata: row.get(8)?,
+            created_at: row.get(9)?,
+            attachments: Vec::new(),
+        })
+    })?;
+
+    rows.collect()
+}
+
+
 pub fn get_messages(conn: &Connection, conversation_id: &str) -> rusqlite::Result<Vec<Message>> {
     let mut stmt = conn.prepare(
             "
