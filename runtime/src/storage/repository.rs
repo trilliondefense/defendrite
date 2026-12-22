@@ -4,8 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 use crate::storage::models::{
-    AgentRun, AgentStep, EvidenceSource, GlobalEvidence, PendingToolCall,
-    ToolCacheEntry,
+    AgentRun, AgentStep, EvidenceSource, GlobalEvidence, PendingToolCall, ToolCacheEntry,
 };
 
 use super::models::{Attachment, Conversation, Log, Message};
@@ -930,7 +929,6 @@ pub fn list_active_conversations(conn: &Connection) -> rusqlite::Result<Vec<Conv
     Ok(conversations)
 }
 
-
 pub fn save_message(
     conn: &Connection,
     conversation_id: &str,
@@ -1033,7 +1031,6 @@ pub fn get_attachments(conn: &Connection, message_id: i64) -> rusqlite::Result<V
 
     rows.collect()
 }
-
 
 pub fn get_messages(conn: &Connection, conversation_id: &str) -> rusqlite::Result<Vec<Message>> {
     let mut stmt = conn.prepare(

@@ -2,8 +2,8 @@ use std::fs;
 mod storage;
 use serde::Serialize;
 use serde_json::{json, Value};
+use sha2::Digest;
 use std::collections::HashSet;
-use sha2::{Digest};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_store::StoreExt;
 pub mod agent;
@@ -17,7 +17,7 @@ pub use playbooks::models::{Playbook, PlaybookContent};
 pub use reports::models::Report;
 pub use storage::models::{
     AgentRun, AgentStep, Attachment, Conversation, EvidenceSource, GlobalEvidence, Log, Message,
-    PendingToolCall
+    PendingToolCall,
 };
 
 // Resolve the shared MCP configuration file.
@@ -351,7 +351,6 @@ fn register_attachment_evidence(
     run_id: &str,
     attachment: &Attachment,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    
     // Calculate hash from actual file contents.
     let file_bytes = std::fs::read(&attachment.path)?;
 

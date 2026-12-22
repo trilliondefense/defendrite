@@ -99,7 +99,6 @@ pub struct AgentStep {
     pub updated_at: i64,
 }
 
-
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PendingToolCall {
     pub id: String,
