@@ -102,6 +102,16 @@ fn get_all_logs(app_handle: tauri::AppHandle) -> Result<Vec<runtime::Log>, Strin
 }
 
 #[tauri::command]
+fn get_all_evidence_sources(app_handle: tauri::AppHandle) -> Result<Vec<runtime::Log>, String> {
+    runtime::get_all_global_evidences(&app_handle)
+}
+
+#[tauri::command]
+fn get_all_global_evidences(app_handle: tauri::AppHandle) -> Result<Vec<runtime::Log>, String> {
+    runtime::get_all_evidence_sources(&app_handle)
+}
+
+#[tauri::command]
 fn list_active_chats(app_handle: tauri::AppHandle) -> Result<Vec<runtime::Conversation>, String> {
     runtime::get_active_conversations(&app_handle)
 }
@@ -471,6 +481,8 @@ pub fn run() {
             list_chats,
             list_active_chats,
             get_all_logs,
+            get_all_evidence_sources,
+            get_all_global_evidences,
             get_chat_messages,
             delete_chat,
             delete_chat_before,
