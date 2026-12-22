@@ -3,6 +3,7 @@ mod storage;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashSet;
+use sha2::{Digest};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_store::StoreExt;
 pub mod agent;
@@ -350,8 +351,7 @@ fn register_attachment_evidence(
     run_id: &str,
     attachment: &Attachment,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    use sha2::{Digest, Sha256};
-
+    
     // Calculate hash from actual file contents.
     let file_bytes = std::fs::read(&attachment.path)?;
 

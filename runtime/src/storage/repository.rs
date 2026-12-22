@@ -1885,36 +1885,6 @@ pub fn skip_pending_tool(conn: &Connection, tool_call_id: &str) -> rusqlite::Res
 
     Ok(())
 }
-pub fn get_global_evidence(
-    conn: &Connection,
-    evidence_id: &str,
-) -> rusqlite::Result<Option<GlobalEvidence>> {
-    conn.query_row(
-        "
-        SELECT
-            id, evidence_type, content_hash,
-            summary, content_ref, status,
-            metadata, created_at, updated_at
-        FROM global_evidence
-        WHERE id = ?1
-        ",
-        [evidence_id],
-        |row| {
-            Ok(GlobalEvidence {
-                id: row.get(0)?,
-                evidence_type: row.get(1)?,
-                content_hash: row.get(2)?,
-                summary: row.get(3)?,
-                content_ref: row.get(4)?,
-                status: row.get(5)?,
-                metadata: row.get(6)?,
-                created_at: row.get(7)?,
-                updated_at: row.get(8)?,
-            })
-        },
-    )
-    .optional()
-}
 
 pub fn get_global_evidence_by_hash(
     conn: &Connection,
@@ -1979,56 +1949,6 @@ pub fn create_global_evidence(
     Ok(())
 }
 
-pub fn update_global_evidence_status(
-    conn: &Connection,
-    evidence_id: &str,
-    status: &str,
-) -> rusqlite::Result<()> {
-    conn.execute(
-        "
-        UPDATE global_evidence
-        SET status = ?1,
-            updated_at = ?2
-        WHERE id = ?3
-        ",
-        rusqlite::params![status, current_timestamp(), evidence_id],
-    )?;
-
-    Ok(())
-}
-pub fn get_evidence_sources(
-    conn: &Connection,
-    evidence_id: &str,
-) -> rusqlite::Result<Vec<EvidenceSource>> {
-    let mut stmt = conn.prepare(
-        "
-        SELECT
-            id, evidence_id, message_id,
-            run_id, attachment_id, source_path,
-            source_hash, source_type, created_at
-        FROM evidence_sources
-        WHERE evidence_id = ?1
-        ORDER BY created_at ASC
-        ",
-    )?;
-
-    let rows = stmt.query_map([evidence_id], |row| {
-        Ok(EvidenceSource {
-            id: row.get(0)?,
-            evidence_id: row.get(1)?,
-            message_id: row.get(2)?,
-            run_id: row.get(3)?,
-            attachment_id: row.get(4)?,
-            source_path: row.get(5)?,
-            source_hash: row.get(6)?,
-            source_type: row.get(7)?,
-            created_at: row.get(8)?,
-        })
-    })?;
-
-    rows.collect()
-}
-
 pub fn create_evidence_source(conn: &Connection, source: &EvidenceSource) -> rusqlite::Result<()> {
     conn.execute(
         "
@@ -2055,38 +1975,6 @@ pub fn create_evidence_source(conn: &Connection, source: &EvidenceSource) -> rus
     Ok(())
 }
 
-pub fn get_evidence_sources_by_hash(
-    conn: &Connection,
-    source_hash: &str,
-) -> rusqlite::Result<Vec<EvidenceSource>> {
-    let mut stmt = conn.prepare(
-        "
-        SELECT
-            id, evidence_id, message_id,
-            run_id, attachment_id, source_path,
-            source_hash, source_type, created_at
-        FROM evidence_sources
-        WHERE source_hash = ?1
-        ORDER BY created_at ASC
-        ",
-    )?;
-
-    let rows = stmt.query_map([source_hash], |row| {
-        Ok(EvidenceSource {
-            id: row.get(0)?,
-            evidence_id: row.get(1)?,
-            message_id: row.get(2)?,
-            run_id: row.get(3)?,
-            attachment_id: row.get(4)?,
-            source_path: row.get(5)?,
-            source_hash: row.get(6)?,
-            source_type: row.get(7)?,
-            created_at: row.get(8)?,
-        })
-    })?;
-
-    rows.collect()
-}
 pub fn get_tool_cache(
     conn: &Connection,
     server_name: &str,
