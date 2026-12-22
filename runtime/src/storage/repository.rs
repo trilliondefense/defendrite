@@ -2521,7 +2521,95 @@ pub fn update_global_evidence_status(
 
     Ok(())
 }
+pub fn get_evidence_sources(
+    conn: &Connection,
+    evidence_id: &str,
+) -> rusqlite::Result<Vec<EvidenceSource>> {
+    let mut stmt = conn.prepare(
+        "
+        SELECT
+            id, evidence_id, run_id,
+            artifact_id, source_path,
+            source_hash, source_type, created_at
+        FROM evidence_sources
+        WHERE evidence_id = ?1
+        ORDER BY created_at ASC
+        ",
+    )?;
 
+    let rows = stmt.query_map([evidence_id], |row| {
+        Ok(EvidenceSource {
+            id: row.get(0)?,
+            evidence_id: row.get(1)?,
+            run_id: row.get(2)?,
+            artifact_id: row.get(3)?,
+            source_path: row.get(4)?,
+            source_hash: row.get(5)?,
+            source_type: row.get(6)?,
+            created_at: row.get(7)?,
+        })
+    })?;
+
+    rows.collect()
+}
+pub fn create_evidence_source(
+    conn: &Connection,
+    source: &EvidenceSource,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "
+        INSERT INTO evidence_sources (
+            id, evidence_id, run_id,
+            artifact_id, source_path,
+            source_hash, source_type, created_at
+        )
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+        ",
+        rusqlite::params![
+            source.id,
+            source.evidence_id,
+            source.run_id,
+            source.artifact_id,
+            source.source_path,
+            source.source_hash,
+            source.source_type,
+            source.created_at,
+        ],
+    )?;
+
+    Ok(())
+}
+pub fn get_evidence_sources_by_hash(
+    conn: &Connection,
+    source_hash: &str,
+) -> rusqlite::Result<Vec<EvidenceSource>> {
+    let mut stmt = conn.prepare(
+        "
+        SELECT
+            id, evidence_id, run_id,
+            artifact_id, source_path,
+            source_hash, source_type, created_at
+        FROM evidence_sources
+        WHERE source_hash = ?1
+        ORDER BY created_at ASC
+        ",
+    )?;
+
+    let rows = stmt.query_map([source_hash], |row| {
+        Ok(EvidenceSource {
+            id: row.get(0)?,
+            evidence_id: row.get(1)?,
+            run_id: row.get(2)?,
+            artifact_id: row.get(3)?,
+            source_path: row.get(4)?,
+            source_hash: row.get(5)?,
+            source_type: row.get(6)?,
+            created_at: row.get(7)?,
+        })
+    })?;
+
+    rows.collect()
+}
 pub fn get_tool_cache(
     conn: &Connection,
     server_name: &str,
