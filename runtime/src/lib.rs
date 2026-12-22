@@ -15,7 +15,7 @@ pub use mcp::types::McpTool;
 pub use playbooks::models::{Playbook, PlaybookContent};
 pub use reports::models::Report;
 pub use storage::models::{
-    AgentRun, AgentStep, Attachment, Conversation, Log, Message, PendingToolCall, RunArtifact,
+    AgentRun, AgentStep, Attachment, Conversation, Log, Message, PendingToolCall, RunArtifact,GlobalEvidence,EvidenceSource
 };
 
 // Resolve the shared MCP configuration file.
@@ -1513,3 +1513,14 @@ pub fn associate_run_input(
 
     Ok(())
 }
+
+pub fn get_all_global_evidences(app_handle: &AppHandle) -> Result<Vec<GlobalEvidence>, String> {
+      let db = open_conversation_db(app_handle)?;
+    storage::list_global_evidences(&db).map_err(|e| format!("Could not retrieve playbooks: {e}"))
+}
+
+pub fn get_all_evidence_sources(app_handle: &AppHandle) -> Result<Vec<EvidenceSource>, String> {
+      let db = open_conversation_db(app_handle)?;
+    storage::list_evidence_sources(&db).map_err(|e| format!("Could not retrieve playbooks: {e}"))
+}
+
