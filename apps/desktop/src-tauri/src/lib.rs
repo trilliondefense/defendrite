@@ -379,14 +379,6 @@ fn finish_tool_attempt(
 }
 
 #[tauri::command]
-fn get_run_artifacts(
-    app_handle: tauri::AppHandle,
-    run_id: String,
-) -> Result<Vec<runtime::RunArtifact>, String> {
-    runtime::get_run_artifacts(&app_handle, &run_id)
-}
-
-#[tauri::command]
 fn start_agent_run(
     app_handle: tauri::AppHandle,
     run_id: String,
@@ -521,7 +513,6 @@ pub fn run() {
             start_tool_attempt,
             finish_tool_attempt,
             // Artifacts
-            get_run_artifacts,
             // Run input
             associate_run_input,
             get_recovery_info,

@@ -964,17 +964,6 @@ pub fn skip_pending_tool(app_handle: &AppHandle, tool_call_id: &str) -> Result<(
         .map_err(|e| emit_error(app_handle, &format!("Could not skip pending tool: {e}")))
 }
 
-pub fn get_run_artifacts(app_handle: &AppHandle, run_id: &str) -> Result<Vec<RunArtifact>, String> {
-    let db = open_conversation_db(app_handle)?;
-
-    storage::get_run_artifacts(&db, run_id).map_err(|e| {
-        emit_error(
-            app_handle,
-            &format!("Could not retrieve run artifacts: {e}"),
-        )
-    })
-}
-
 pub fn cancel_agent_run(app_handle: &AppHandle, run_id: &str) -> Result<(), String> {
     let db = open_conversation_db(app_handle)?;
 
