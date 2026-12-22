@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 use crate::storage::models::{
-    AgentRun, AgentStep, EvidenceSource, GlobalEvidence, PendingToolCall, RunArtifact,
+    AgentRun, AgentStep, EvidenceSource, GlobalEvidence, PendingToolCall,
     ToolCacheEntry,
 };
 
@@ -930,110 +930,6 @@ pub fn list_active_conversations(conn: &Connection) -> rusqlite::Result<Vec<Conv
     Ok(conversations)
 }
 
-// Save one message to a particular conversation.
-// pub fn save_message(
-//     conn: &mut Connection,
-//     conversation_id: &str,
-//     role: &str,
-//     content: &str,
-// ) -> rusqlite::Result<()> {
-//     let tx = conn.transaction()?;
-
-//     let now = current_timestamp();
-
-//     tx.execute(
-//         "
-//         INSERT INTO messages
-//             (conversation_id, role, content, created_at)
-//         VALUES (?1, ?2, ?3, ?4)
-//         ",
-//         params![conversation_id, role, content, now],
-//     )?;
-
-//     let updated = tx.execute(
-//         "
-//         UPDATE conversations
-//         SET updated_at = ?1
-//         WHERE id = ?2
-//         ",
-//         params![now, conversation_id],
-//     )?;
-
-//     if updated == 0 {
-//         return Err(rusqlite::Error::QueryReturnedNoRows);
-//     }
-
-//     tx.commit()?;
-
-//     Ok(())
-// }
-
-// Save the complete user/model exchange atomically.
-// pub fn load_history(
-//     conn: &Connection,
-//     conversation_id: &str,
-// ) -> rusqlite::Result<Vec<Message>> {
-//     let mut stmt = conn.prepare(
-//         "
-//         SELECT id, conversation_id, role, content, created_at
-//         FROM messages
-//         WHERE conversation_id = ?1
-//         ORDER BY id ASC
-//         ",
-//     )?;
-
-//     let rows = stmt.query_map(params![conversation_id], |row| {
-//         Ok((
-//             row.get::<_, i64>(0)?,
-//             row.get::<_, String>(1)?,
-//             row.get::<_, String>(2)?,
-//             row.get::<_, String>(3)?,
-//             row.get::<_, i64>(4)?,
-//         ))
-//     })?;
-
-//     let mut messages = Vec::new();
-
-//     for row in rows {
-//         let (message_id, conversation_id, role, content, created_at) = row?;
-
-//         let mut attachment_stmt = conn.prepare(
-//             "
-//             SELECT id, message_id, name, path, size, mime_type, created_at
-//             FROM message_attachments
-//             WHERE message_id = ?1
-//             ORDER BY created_at ASC
-//             ",
-//         )?;
-
-//         let attachment_rows =
-//             attachment_stmt.query_map(params![message_id], |row| {
-//                 Ok(Attachment {
-//                     id: row.get(0)?,
-//                     message_id: row.get(1)?,
-//                     name: row.get(2)?,
-//                     path: row.get(3)?,
-//                     size: row.get(4)?,
-//                     mime_type: row.get(5)?,
-//                     created_at: row.get(6)?,
-//                 })
-//             })?;
-
-//         let attachments =
-//             attachment_rows.collect::<rusqlite::Result<Vec<_>>>()?;
-
-//         messages.push(Message {
-//             id: message_id,
-//             conversation_id,
-//             role,
-//             content,
-//             created_at,
-//             attachments,
-//         });
-//     }
-
-//     Ok(messages)
-// }
 
 pub fn save_message(
     conn: &Connection,
@@ -1068,105 +964,6 @@ pub fn save_message(
     Ok(conn.last_insert_rowid())
 }
 
-// pub fn save_exchange(
-//     conn: &mut Connection,
-//     conversation_id: &str,
-//     user_content: &str,
-//     model_content: &str,
-//     attachments: &[Attachment],
-// ) -> rusqlite::Result<()> {
-//     let tx = conn.transaction()?;
-
-//     let now = current_timestamp();
-
-//     // Verify that the conversation exists.
-//     let exists: bool = tx.query_row(
-//         "
-//         SELECT EXISTS(
-//             SELECT 1
-//             FROM conversations
-//             WHERE id = ?1
-//         )
-//         ",
-//         params![conversation_id],
-//         |row| row.get(0),
-//     )?;
-
-//     if !exists {
-//         return Err(rusqlite::Error::QueryReturnedNoRows);
-//     }
-
-//     // Save user message.
-//     tx.execute(
-//         "
-//         INSERT INTO messages (
-//             conversation_id,
-//             role,
-//             content,
-//             created_at
-//         )
-//         VALUES (?1, 'user', ?2, ?3)
-//         ",
-//         params![conversation_id, user_content, now],
-//     )?;
-
-//     let user_message_id = tx.last_insert_rowid();
-
-//     // Save attachments belonging to the user message.
-//     for attachment in attachments {
-//         tx.execute(
-//             "
-//             INSERT INTO message_attachments (
-//                 id,
-//                 message_id,
-//                 name,
-//                 path,
-//                 size,
-//                 mime_type,
-//                 created_at
-//             )
-//             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-//             ",
-//             params![
-//                 attachment.id,
-//                 user_message_id,
-//                 attachment.name,
-//                 attachment.path,
-//                 attachment.size,
-//                 attachment.mime_type,
-//                 now
-//             ],
-//         )?;
-//     }
-
-//     // Save model response.
-//     tx.execute(
-//         "
-//         INSERT INTO messages (
-//             conversation_id,
-//             role,
-//             content,
-//             created_at
-//         )
-//         VALUES (?1, 'model', ?2, ?3)
-//         ",
-//         params![conversation_id, model_content, now],
-//     )?;
-
-//     // Update conversation activity.
-//     tx.execute(
-//         "
-//         UPDATE conversations
-//         SET updated_at = ?1
-//         WHERE id = ?2
-//         ",
-//         params![now, conversation_id],
-//     )?;
-
-//     tx.commit()?;
-
-//     Ok(())
-// }
 pub fn delete_conversation(conn: &Connection, conversation_id: &str) -> rusqlite::Result<()> {
     conn.execute(
         "
@@ -1237,45 +1034,6 @@ pub fn get_attachments(conn: &Connection, message_id: i64) -> rusqlite::Result<V
     rows.collect()
 }
 
-// pub fn get_attachment(
-//     conn: &Connection,
-//     attachment_id: &str,
-// ) -> rusqlite::Result<Attachment> {
-//     conn.query_row(
-//         "
-//         SELECT id, message_id, name, path, size, mime_type, created_at
-//         FROM message_attachments
-//         WHERE id = ?1
-//         ",
-//         params![attachment_id],
-//         |row| {
-//             Ok(Attachment {
-//                 id: row.get(0)?,
-//                 message_id: row.get(1)?,
-//                 name: row.get(2)?,
-//                 path: row.get(3)?,
-//                 size: row.get(4)?,
-//                 mime_type: row.get(5)?,
-//                 created_at: row.get(6)?,
-//             })
-//         },
-//     )
-// }
-
-// pub fn delete_attachment(
-//     conn: &Connection,
-//     attachment_id: &str,
-// ) -> rusqlite::Result<()> {
-//     conn.execute(
-//         "
-//         DELETE FROM message_attachments
-//         WHERE id = ?1
-//         ",
-//         params![attachment_id],
-//     )?;
-
-//     Ok(())
-// }
 
 pub fn get_messages(conn: &Connection, conversation_id: &str) -> rusqlite::Result<Vec<Message>> {
     let mut stmt = conn.prepare(
@@ -1311,97 +1069,10 @@ pub fn get_messages(conn: &Connection, conversation_id: &str) -> rusqlite::Resul
     Ok(messages)
 }
 
-// pub fn get_message(
-//     conn: &Connection,
-//     message_id: i64,
-// ) -> rusqlite::Result<Message> {
-//     let mut message = conn.query_row(
-//         "
-//         SELECT id, conversation_id, role, content, created_at
-//         FROM messages
-//         WHERE id = ?1
-//         ",
-//         params![message_id],
-//         |row| {
-//             Ok(Message {
-//                 id: row.get(0)?,
-//                 conversation_id: row.get(1)?,
-//                 role: row.get(2)?,
-//                 content: row.get(3)?,
-//                 created_at: row.get(4)?,
-//                 attachments: Vec::new(),
-//             })
-//         },
-//     )?;
-
-//     message.attachments = get_attachments(conn, message.id)?;
-
-//     Ok(message)
-// }
-
-// pub fn delete_message(
-//     conn: &Connection,
-//     message_id: i64,
-// ) -> rusqlite::Result<()> {
-//     conn.execute(
-//         "
-//         DELETE FROM messages
-//         WHERE id = ?1
-//         ",
-//         params![message_id],
-//     )?;
-
-//     Ok(())
-// }
-
 pub fn load_history(conn: &Connection, conversation_id: &str) -> rusqlite::Result<Vec<Message>> {
     get_messages(conn, conversation_id)
 }
 
-// pub fn add_attachment(
-//     conn: &Connection,
-//     message_id: i64,
-//     attachment: &Attachment,
-// ) -> rusqlite::Result<()> {
-//     let now = current_timestamp();
-
-//     conn.execute(
-//         "
-//         INSERT INTO message_attachments
-//             (id, message_id, name, path, size, mime_type, created_at)
-//         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-//         ",
-//         params![
-//             attachment.id,
-//             message_id,
-//             attachment.name,
-//             attachment.path,
-//             attachment.size,
-//             attachment.mime_type,
-//             now,
-//         ],
-//     )?;
-
-//     Ok(())
-// }
-
-// pub fn increment_resume_count(conn: &Connection, run_id: &str) -> rusqlite::Result<()> {
-//     let affected = conn.execute(
-//         "
-//         UPDATE agent_runs
-//         SET resume_count = resume_count + 1,
-//             updated_at = ?1
-//         WHERE id = ?2
-//         ",
-//         params![current_timestamp(), run_id],
-//     )?;
-
-//     if affected == 0 {
-//         return Err(rusqlite::Error::QueryReturnedNoRows);
-//     }
-
-//     Ok(())
-// }
 pub fn is_cancellation_requested(conn: &Connection, run_id: &str) -> rusqlite::Result<bool> {
     conn.query_row(
         "
@@ -1414,27 +1085,6 @@ pub fn is_cancellation_requested(conn: &Connection, run_id: &str) -> rusqlite::R
     )
 }
 
-// pub fn update_execution_context(
-//     conn: &Connection,
-//     run_id: &str,
-//     execution_context: &str,
-// ) -> rusqlite::Result<()> {
-//     let affected = conn.execute(
-//         "
-//         UPDATE agent_runs
-//         SET execution_context = ?1,
-//             updated_at = ?2
-//         WHERE id = ?3
-//         ",
-//         params![execution_context, current_timestamp(), run_id],
-//     )?;
-
-//     if affected == 0 {
-//         return Err(rusqlite::Error::QueryReturnedNoRows);
-//     }
-
-//     Ok(())
-// }
 pub fn complete_run(
     conn: &mut Connection,
     run_id: &str,
@@ -2551,54 +2201,6 @@ pub fn save_tool_cache(conn: &Connection, entry: &ToolCacheEntry) -> rusqlite::R
     Ok(())
 }
 
-// pub fn save_tool_cache_input(
-//     conn: &Connection,
-//     id: &str,
-//     cache_key: &str,
-//     input_path: Option<&str>,
-//     input_hash: &str,
-//     input_role: Option<&str>,
-// ) -> rusqlite::Result<()> {
-//     conn.execute(
-//         "
-//         INSERT INTO tool_cache_inputs (
-//             id, cache_key, input_path, input_hash, input_role
-//         )
-//         VALUES (?1, ?2, ?3, ?4, ?5)
-//         ",
-//         params![id, cache_key, input_path, input_hash, input_role],
-//     )?;
-
-//     Ok(())
-// }
-
-// pub fn invalidate_tool_cache_by_input(
-//     conn: &Connection,
-//     input_hash: &str,
-// ) -> rusqlite::Result<usize> {
-//     conn.execute(
-//         "
-//         DELETE FROM tool_cache
-//         WHERE cache_key IN (
-//             SELECT cache_key
-//             FROM tool_cache_inputs
-//             WHERE input_hash = ?1
-//         )
-//         ",
-//         params![input_hash],
-//     )
-// }
-
-// pub fn delete_expired_tool_cache(conn: &Connection) -> rusqlite::Result<usize> {
-//     conn.execute(
-//         "
-//         DELETE FROM tool_cache
-//         WHERE expires_at IS NOT NULL
-//           AND expires_at <= ?1
-//         ",
-//         params![current_timestamp()],
-//     )
-// }
 pub fn list_global_evidences(conn: &Connection) -> rusqlite::Result<Vec<GlobalEvidence>> {
     let mut stmt = conn.prepare(
         "

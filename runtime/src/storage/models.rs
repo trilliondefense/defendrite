@@ -99,25 +99,6 @@ pub struct AgentStep {
     pub updated_at: i64,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct RunArtifact {
-    pub id: String,
-    pub run_id: String,
-    pub tool_call_id: Option<String>,
-
-    pub artifact_type: String,
-    pub operation: String,
-
-    pub artifact_path: Option<String>,
-    pub content_hash: Option<String>,
-    pub size_bytes: Option<i64>,
-
-    pub verification_status: String,
-    pub metadata: Option<String>,
-
-    pub created_at: i64,
-    pub verified_at: Option<i64>,
-}
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PendingToolCall {

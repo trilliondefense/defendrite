@@ -326,7 +326,7 @@
       }
     }}
   >
-    <section class="details-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+    <dialog open class="details-dialog" aria-labelledby="dialog-title">
       <header class="dialog-header">
         <div>
           <span>EVIDENCE DETAILS</span>
@@ -351,41 +351,41 @@
         </div>
 
         <div class="detail-group">
-          <label>Summary</label>
+          <span>Summary</span>
           <p>{selectedEvidence.summary}</p>
         </div>
 
         <div class="detail-grid">
           <div class="detail-group">
-            <label>Evidence ID</label>
+            <span>Evidence ID</span>
             <span>{selectedEvidence.id}</span>
           </div>
 
           <div class="detail-group">
-            <label>Content hash</label>
+            <span>Content hash</span>
             <span>{selectedEvidence.content_hash || 'Not available'}</span>
           </div>
 
           <div class="detail-group">
-            <label>Created</label>
+            <span>Created</span>
             <span>{formatDate(selectedEvidence.created_at)}</span>
           </div>
 
           <div class="detail-group">
-            <label>Last updated</label>
+            <span>Last updated</span>
             <span>{formatDate(selectedEvidence.updated_at)}</span>
           </div>
         </div>
 
         {#if selectedEvidence.content_ref}
           <div class="detail-group">
-            <label>Content reference</label>
+            <span>Content reference</span>
             <span>{selectedEvidence.content_ref}</span>
           </div>
         {/if}
 
         <div class="detail-group">
-          <label>Metadata</label>
+          <span>Metadata</span>
           <pre>{selectedEvidence.metadata || 'No metadata available.'}</pre>
         </div>
 
@@ -433,7 +433,7 @@
       <footer class="dialog-footer">
         <button onclick={closeDetails}>Close</button>
       </footer>
-    </section>
+    </dialog>
   </div>
 {/if}
 
@@ -492,6 +492,14 @@
     border-bottom: 1px solid #eae7df;
   }
 
+  .details-dialog {
+    margin: auto;
+    color: #302f2a;
+  }
+
+  .details-dialog::backdrop {
+    background: transparent;
+  }
   h1 {
     margin: 0;
     font-family: Georgia, 'Times New Roman', serif;
@@ -514,7 +522,6 @@
 
   /* Buttons */
 
-  .refresh-button,
   .details-button {
     min-height: 34px;
     padding: 7px 12px;
@@ -526,7 +533,6 @@
     transition: all 0.15s ease;
   }
 
-  .refresh-button:hover:not(:disabled),
   .details-button:hover {
     border-color: #34332e;
     background: #f4f2ec;
@@ -716,13 +722,6 @@
     font-size: 10px;
   }
 
-  .evidence-id {
-    overflow: hidden;
-    max-width: 180px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   /* Status */
 
   .status {
@@ -908,16 +907,6 @@
   .detail-group {
     min-width: 0;
     margin-bottom: 16px;
-  }
-
-  .detail-group label {
-    display: block;
-    margin-bottom: 6px;
-    color: #89867d;
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.2px;
-    text-transform: uppercase;
   }
 
   .detail-group p,
@@ -1109,10 +1098,6 @@
 
     .evidence-info p {
       white-space: normal;
-    }
-
-    .evidence-id {
-      max-width: 110px;
     }
 
     .details-button {
