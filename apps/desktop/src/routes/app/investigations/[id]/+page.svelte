@@ -33,6 +33,7 @@
       messages = await invoke<Message[]>('get_chat_messages', {
         conversationId: targetId,
       });
+      consoleLogTerminal(JSON.stringify(messages));
 
       await scrollToBottom();
     } catch (err) {

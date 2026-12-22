@@ -1,7 +1,7 @@
 use crate::open_conversation_db;
 use crate::storage;
 use serde_json::{json, Value};
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 
 use crate::storage::models::ToolCacheEntry;
 use crate::{
@@ -119,6 +119,7 @@ pub async fn run(
         // 7. Context compaction.
         if context.should_compact(&effective_system_prompt, active_history, &tools_value) {
             println!("Starting context compaction.");
+            app_handle.emit("status-update", "Building a compact summary!").unwrap();
 
             let batch = context
                 .prepare_compaction(active_history)
@@ -384,6 +385,7 @@ pub async fn run(
             _ => unreachable!(),
         };
 
+        app_handle.emit("status-update", "Thinking...").unwrap();
         let (response_text, tool_calls, assistant_message) = match generation_result {
             Ok(response) => response,
 
@@ -493,6 +495,8 @@ pub async fn run(
 
             // Mark run completed and conversation idle.
             storage::complete_run(&mut db, run_id, conversation_id)?;
+            app_handle.emit("status-update", "Done").unwrap();
+
 
             return Ok(AgentResult {
                 answer: response_text,
@@ -507,6 +511,8 @@ pub async fn run(
         for (name, args) in tool_calls {
             println!("Executing MCP tool: {}", name);
             println!("Arguments: {}", args);
+            app_handle.emit("status-update", format!("Executing tool call {name}")).unwrap();
+
 
             // Check cancellation before executing each tool.
             {
@@ -705,6 +711,7 @@ pub async fn run(
                 };
 
             println!("MCP tool result: {}", response_body);
+            app_handle.emit("status-update", format!("Done Executing {name}")).unwrap();
 
             // 16. Persist tool result immediately.
             {

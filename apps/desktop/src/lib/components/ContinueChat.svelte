@@ -3,7 +3,9 @@
   import DOMPurify from 'dompurify';
   import type { Attachment, DraftAttachment, Message, PendingToolCall } from '#lib/utils/types.ts';
   import { convertFileSrc } from '@tauri-apps/api/core';
+    import { listen, type UnlistenFn } from '@tauri-apps/api/event';
   import { formatFileSize } from '#lib/utils/functions.ts';
+  import { onMount } from 'svelte';
   function renderMarkdown(content: string) {
     return DOMPurify.sanitize(marked.parse(content) as string);
   }
@@ -48,6 +50,25 @@
     pendingToolCalls = $bindable(),
     handleResumeAgent
   }: Props = $props();
+    let status = $state('Waiting...');
+  onMount(()=>{
+        let unlistenStatus: UnlistenFn;
+        async function setupListeners() {
+      // 1. Listen for the simple string event
+      unlistenStatus = await listen<string>('status-update', (event) => {
+        status = event.payload;
+      });
+
+    }
+
+    setupListeners();
+
+return () => {
+      if (unlistenStatus) unlistenStatus();
+    };
+
+  })
+  
 </script>
 
 <main class="chat-conversation" bind:this={viewportElement}>
@@ -122,6 +143,7 @@
               {@html renderMarkdown(msg.content)}
             </div>
           {:else if isLoading && msg.id === activeAgentMsgId}
+            <p>Status: {status}</p>
             <div class="thinking-indicator">
               <span></span>
               <span></span>
