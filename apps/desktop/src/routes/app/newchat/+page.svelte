@@ -1,6 +1,8 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { emit, listen } from '@tauri-apps/api/event';
+  import { type UnlistenFn } from '@tauri-apps/api/event';
+
   import { onMount, tick } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
   import { stat } from '@tauri-apps/plugin-fs';
@@ -123,8 +125,7 @@
 
     focusInput();
   }
-  async function handleResumeAgent() {
-}
+  async function handleResumeAgent() {}
 
   // --------------------------------------------------
   // GLOBAL KEYBOARD SHORTCUTS
@@ -159,12 +160,38 @@
   // GLOBAL STREAMING EVENT LISTENER
   // --------------------------------------------------
 
+  async function loadMessages(targetId = conversationId) {
+    try {
+      // Pass targetId explicitly to avoid state race conditions during quick clicks
+      messages = await invoke<Message[]>('get_chat_messages', {
+        conversationId: targetId,
+      });
+      consoleLogTerminal(JSON.stringify(messages));
+
+      await scrollToBottom();
+    } catch (err) {
+      console.error('Failed to load conversation:', err);
+    }
+  }
+  let newStatus = $state('Waiting...');
   onMount(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
 
     // Read model preference.
     modelName = localStorage.getItem('modelName');
+    let unlistenStatus: UnlistenFn;
+    async function setupListeners() {
+      // 1. Listen for the simple string event
+      unlistenStatus = await listen<string>('status-update', async (event) => {
+        newStatus = event.payload;
+        if (newStatus === 'Done') {
+          await loadMessages();
+        }
+      });
+    }
+
+    setupListeners();
 
     // Listen for Gemini streaming tokens.
     listen<string>('agent-token', (event) => {
@@ -268,7 +295,7 @@
       const agentMessage: Message = {
         id: agentMessageId,
         conversationId: chatId,
-        role: "assistant",
+        role: 'assistant',
         content: '',
         createdAt: now,
         attachments: [],
@@ -282,7 +309,7 @@
         prompt,
         conversationId: chatId,
         attachments: messageAttachments,
-          runId: null,
+        runId: null,
       });
 
       await emit('chat-created', {});
