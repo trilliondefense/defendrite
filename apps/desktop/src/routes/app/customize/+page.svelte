@@ -465,7 +465,7 @@
 
           <div style="display: flex; gap: 0.5rem; width: 100%;">
             <input
-              type="password"
+              type="text"
               bind:value={workingDirectory}
               placeholder="place/for-agent/to-work"
               style="flex: 1; padding: 0.5rem 0.75rem; border-radius: 4px; border: 1px solid #ccc; font-family: monospace; font-size: 0.9rem;"
