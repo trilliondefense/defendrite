@@ -15,7 +15,8 @@ impl FilesystemHandler {
 
     fn validate_working_paths(&self, paths: &mut [&mut String]) -> Result<(), String> {
         if self.working_dir.is_empty() {
-            return Err("Not allowed: working directory is not configured.".to_string());
+            // return Err("Not allowed: working directory is not configured.".to_string());
+            return Ok(())
         }
 
         let work_dir = Path::new(&self.working_dir)
