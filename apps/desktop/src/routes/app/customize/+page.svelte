@@ -47,7 +47,7 @@
         await store.set('HARNESS_MODEL_NAME', { value: modelName });
         await store.set('HARNESS_HISTORY_DB_KEY', { value: dbHistoryKey });
         await store.set('AGENT_PROVIDER', { value: provider });
-        await store.set('AGENT_WORKING_DIR', { value: workingDirectory });
+        await store.set('WORKING_DIR', { value: workingDirectory });
         config = updateWorkingDirInConfig(config,workingDirectory);
         const parsed = JSON.parse(config);
 
@@ -144,7 +144,7 @@
         const savedModel = await store.get<{ value: string }>('HARNESS_MODEL_NAME');
         const savedDBKey = await store.get<{ value: string }>('HARNESS_HISTORY_DB_KEY');
         const savedProvider = await store.get<{ value: string }>('AGENT_PROVIDER');
-        const savedWorkingDirector = await store.get<{ value: string }>('AGENT_WORKING_DIR');
+        const savedWorkingDirector = await store.get<{ value: string }>('WORKING_DIR');
 
         if (savedKey) apiKey = savedKey.value;
         if (savedModel) modelName = savedModel.value;
