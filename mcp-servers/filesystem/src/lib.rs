@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use rmcp::handler::server::wrapper::Json;
 use rmcp::{ServiceExt, handler::server::wrapper::Parameters, tool, tool_router, transport::stdio};
 mod file;
@@ -5,9 +7,50 @@ mod playbook;
 mod report;
 
 #[derive(Clone)]
-struct FilesystemHandler;
+struct FilesystemHandler{
+    working_dir: String, // Or PathBuf
+}
 #[tool_router(server_handler)]
 impl FilesystemHandler {
+
+    fn validate_working_paths(&self, paths: &mut [&mut String]) -> Result<(), String> {
+        if self.working_dir.is_empty() {
+            return Err("Not allowed: working directory is not configured.".to_string());
+        }
+
+        let work_dir = Path::new(&self.working_dir)
+            .canonicalize()
+            .map_err(|_| "Not allowed: invalid working directory.".to_string())?;
+
+        for path_str in paths.iter_mut() {
+            let candidate = if Path::new(path_str.as_str()).is_absolute() {
+                Path::new(path_str.as_str()).to_path_buf()
+            } else {
+                work_dir.join(path_str.as_str())
+            };
+
+            let resolved = candidate
+                .canonicalize()
+                .map_err(|_| format!("Not allowed: path '{}' not found.", path_str))?;
+
+            // Allow either the working directory itself (e.g., as a destination)
+            // OR a file/folder directly inside the working directory (no subfolders)
+            let is_work_dir = resolved == work_dir;
+            let is_direct_child = resolved.parent() == Some(work_dir.as_path());
+
+            if !is_work_dir && !is_direct_child {
+                return Err(format!(
+                    "Not allowed: move the file to the working directory ({}) and select the working directory as the destination.",
+                    work_dir.display()
+                ));
+            }
+
+            // Normalize the argument to the resolved canonical path
+            **path_str = resolved.to_string_lossy().to_string();
+        }
+
+        Ok(())
+    }
     #[tool(
         description = "Generate a professional investigation report in PDF format. Provide case ID, title, status, executive summary, findings and recommendations. Separate multiple findings and recommendations using new lines."
     )]
@@ -23,8 +66,9 @@ impl FilesystemHandler {
     )]
     fn unzip_file(
         &self,
-        Parameters(args): Parameters<file::models::UnzipArgs>,
+        Parameters(mut args): Parameters<file::models::UnzipArgs>,
     ) -> Result<String, String> {
+        self.validate_working_paths(&mut [&mut args.zip_path,&mut args.output_dir])?;
         file::unzip_file(args)
     }
 
@@ -44,8 +88,9 @@ impl FilesystemHandler {
     )]
     async fn read_any_file(
         &self,
-        Parameters(args): Parameters<file::models::ConvertArgs>,
+        Parameters(mut args): Parameters<file::models::ConvertArgs>,
     ) -> Result<String, String> {
+        self.validate_working_paths(&mut [&mut args.file_path])?;
         file::read_file(args)
     }
 
@@ -74,7 +119,9 @@ impl FilesystemHandler {
 }
 
 pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let service = FilesystemHandler.serve(stdio()).await?;
+    let working_dir = std::env::var("WORKING_DIR").unwrap_or_else(|_| "".to_string());
+    let handler = FilesystemHandler { working_dir };
+    let service = handler.serve(stdio()).await?;
 
     service.waiting().await?;
 
