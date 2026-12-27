@@ -48,6 +48,7 @@
         await store.set('HARNESS_HISTORY_DB_KEY', { value: dbHistoryKey });
         await store.set('AGENT_PROVIDER', { value: provider });
         await store.set('AGENT_WORKING_DIR', { value: workingDirectory });
+        config = updateWorkingDirInConfig(config,workingDirectory);
         const parsed = JSON.parse(config);
 
         loading = true;
@@ -72,7 +73,33 @@
   async function cancelEdit() {
     editing = false;
     await loadConfig();
-  }
+  }function updateWorkingDirInConfig(configJson: string, newWorkingDir: string): string {
+      const parsed = JSON.parse(configJson);
+
+      if (Array.isArray(parsed.servers)) {
+        const fsServer = parsed.servers.find((s: any) => s.name === 'filesystem');
+
+        if (fsServer) {
+          // Ensure `env` exists and is a valid object even if it was missing or `null`
+          if (!fsServer.env || typeof fsServer.env !== 'object' || Array.isArray(fsServer.env)) {
+            fsServer.env = {};
+          }
+
+          const trimmedDir = newWorkingDir.trim();
+          if (trimmedDir) {
+            // Creates `WORKING_DIR` if it didn't exist, or updates it if it did
+            fsServer.env.WORKING_DIR = trimmedDir;
+          } else {
+            // Removes `WORKING_DIR` cleanly if the user clears the setting
+            delete fsServer.env.WORKING_DIR;
+          }
+        }
+      }
+
+      return JSON.stringify(parsed, null, 2);
+    }
+
+
   async function loadConfig() {
     loading = true;
     error = '';
