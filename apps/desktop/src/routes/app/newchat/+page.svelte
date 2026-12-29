@@ -5,7 +5,7 @@
 
   import { onMount, tick } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
-  import { stat } from '@tauri-apps/plugin-fs';
+  import { exists, mkdir, stat } from '@tauri-apps/plugin-fs';
   import NewChat from '#lib/components/NewChat.svelte';
   import ContinueChat from '#lib/components/ContinueChat.svelte';
   import type { Message, Conversation, DraftAttachment, Attachment } from '#lib/utils/types.ts';
@@ -16,6 +16,7 @@
   let isSelecting = $state(false);
   import AlertDialog from '#lib/components/AlertDialog.svelte';
   import { isInside } from '#lib/utils/functions.ts';
+  import { join } from '@tauri-apps/api/path';
 
   async function addAttachments() {
     if (isSelecting) return;
@@ -277,7 +278,13 @@
     const chat = await invoke<Conversation>('create_chat');
 
     conversationId = chat.id;
-
+  
+    if (workingDirectory !=="" && conversationId){
+      const conversationDir = await join(workingDirectory as string,conversationId) ;
+      if (!(await exists(conversationDir))){
+        await mkdir(conversationDir,{recursive:true})
+      }
+    }
     return chat.id;
   }
 
