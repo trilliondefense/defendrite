@@ -5,7 +5,7 @@
 
   import { onMount, tick } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
-  import {  stat } from '@tauri-apps/plugin-fs';
+  import { stat } from '@tauri-apps/plugin-fs';
   import NewChat from '#lib/components/NewChat.svelte';
   import ContinueChat from '#lib/components/ContinueChat.svelte';
   import type { Message, Conversation, DraftAttachment, Attachment } from '#lib/utils/types.ts';
@@ -277,13 +277,12 @@
     const chat = await invoke<Conversation>('create_chat');
 
     conversationId = chat.id;
-  
-    if (workingDirectory !=="" && conversationId){
-      
-        await invoke('create_agent_dir', {
-          config: workingDirectory,
-          conversationId : conversationId
-        });
+
+    if (workingDirectory !== '' && conversationId) {
+      await invoke('create_agent_dir', {
+        workingDir: workingDirectory,
+        conversationId: conversationId,
+      });
     }
     return chat.id;
   }

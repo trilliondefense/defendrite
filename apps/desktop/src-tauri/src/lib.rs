@@ -459,7 +459,8 @@ fn resume_agent_run(app_handle: tauri::AppHandle, run_id: String) -> Result<(), 
 
 
 #[tauri::command]
-fn create_agent_dir(app_handle: tauri::AppHandle, working_dir: String,conversation_id : String) -> Result<(), String> {
+fn create_agent_dir(_app_handle: tauri::AppHandle, working_dir: String,conversation_id : String) -> Result<(), String> {
+    println!("Creating the Directory {}", working_dir);
     let path  = Path::new(&working_dir).join(&conversation_id);
     if !path.starts_with(&working_dir) {
         return Err("Access Denied: Invalid Path".to_string());
