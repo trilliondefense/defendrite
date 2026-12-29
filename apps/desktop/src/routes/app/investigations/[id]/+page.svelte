@@ -41,7 +41,6 @@
       messages = await invoke<Message[]>('get_chat_messages', {
         conversationId: targetId,
       });
-      consoleLogTerminal(JSON.stringify(messages));
 
       await scrollToBottom();
     } catch (err) {
@@ -155,24 +154,22 @@
       const paths = Array.isArray(selected) ? selected : [selected];
       let validPaths = [];
       let rejectionCount = 0;
-      for (const filePath in paths) {
+      for (const filePath of paths) {
         if (workingDir && !(await isInside(filePath, workingDir as string))) {
-          rejectionCount++;
+          rejectionCount += 1;
           continue;
-        } else {
-          validPaths.push(filePath);
         }
+        validPaths.push(filePath);
       }
 
       if (rejectionCount > 0) {
-        // show alert
         alertDialog?.show(
           `${rejectionCount} file(s) were skipped because they are outside the working directory.`
         );
       }
 
       const newAttachments: Attachment[] = await Promise.all(
-        paths
+        validPaths
           .filter((path) => !attachments.some((item) => item.path === path))
           .map(async (path) => {
             const metadata = await stat(path);
@@ -439,7 +436,7 @@
 </script>
 
 {#key page.url.pathname}
-  <AlertDialog />
+  <AlertDialog bind:this={alertDialog} />
   <div class="chat-page">
     {#if messages.length === 0}
       <main class="chat-home"></main>
