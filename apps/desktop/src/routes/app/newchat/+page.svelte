@@ -17,14 +17,7 @@
   let isSelecting = $state(false);
   import { resolve, sep } from '@tauri-apps/api/path';
   import AlertDialog from '#lib/components/AlertDialog.svelte';
-
-  async function isInside(filePath: string, workingDirectory: string): Promise<boolean> {
-    const [base, target] = await Promise.all([resolve(workingDirectory), resolve(filePath)]);
-
-    // Ensure base ends with the OS separator ('/' or '\') so '/work' doesn't match '/work-other'
-    const basePrefix = base.endsWith(sep()) ? base : `${base}${sep()}`;
-    return target.startsWith(basePrefix);
-  }
+  import { isInside } from '#lib/utils/functions.ts';
 
   async function addAttachments() {
     if (isSelecting) return;

@@ -1,3 +1,5 @@
+import { resolve, sep } from '@tauri-apps/api/path';
+
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
 
@@ -25,4 +27,12 @@ export function formatMessageContent(content: string): string {
     // Not JSON; return original text below
   }
   return content;
+}
+
+// This function isn't secure
+// but since its only a frontned validation it works
+export async function isInside(filePath: string, workingDirectory: string): Promise<boolean> {
+  const [base, target] = await Promise.all([resolve(workingDirectory), resolve(filePath)]);
+  const basePrefix = base.endsWith(sep()) ? base : `${base}${sep()}`;
+  return target.startsWith(basePrefix);
 }
