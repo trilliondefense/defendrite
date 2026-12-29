@@ -35,20 +35,20 @@
 
       const paths = Array.isArray(selected) ? selected : [selected];
       const validPaths: string[] = [];
-      const rejectedCount = { count: 0 };
+      let rejectedCount = 0;
 
       for (const filePath of paths) {
         if (workingDirectory && !(await isInside(filePath, workingDirectory as string))) {
-          rejectedCount.count++;
+          rejectedCount++;
           continue;
         }
         validPaths.push(filePath);
       }
 
       // ... inside your handler after counting rejected files:
-      if (rejectedCount.count > 0) {
+      if (rejectedCount > 0) {
         alertDialog?.show(
-          `${rejectedCount.count} file(s) were skipped because they are outside the working directory.`
+          `${rejectedCount} file(s) were skipped because they are outside the working directory.`
         );
       }
 
