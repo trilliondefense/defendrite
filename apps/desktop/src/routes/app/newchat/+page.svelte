@@ -9,10 +9,13 @@
   import NewChat from '#lib/components/NewChat.svelte';
   import ContinueChat from '#lib/components/ContinueChat.svelte';
   import type { Message, Conversation, DraftAttachment, Attachment } from '#lib/utils/types.ts';
+  import { Store } from '@tauri-apps/plugin-store';
 
   let attachments = $state<DraftAttachment[]>([]);
 
   let isSelecting = $state(false);
+  import AlertDialog from '#lib/components/AlertDialog.svelte';
+  import { isInside } from '#lib/utils/functions.ts';
 
   async function addAttachments() {
     if (isSelecting) return;
@@ -25,14 +28,32 @@
         multiple: true,
         directory: false,
         title: 'Select attachments',
+        defaultPath: (workingDirectory as string) || undefined,
       });
 
       if (!selected) return;
 
       const paths = Array.isArray(selected) ? selected : [selected];
+      const validPaths: string[] = [];
+      let rejectedCount = 0;
+
+      for (const filePath of paths) {
+        if (workingDirectory && !(await isInside(filePath, workingDirectory as string))) {
+          rejectedCount++;
+          continue;
+        }
+        validPaths.push(filePath);
+      }
+
+      // ... inside your handler after counting rejected files:
+      if (rejectedCount > 0) {
+        alertDialog?.show(
+          `${rejectedCount} file(s) were skipped because they are outside the working directory.`
+        );
+      }
 
       const newAttachments: Attachment[] = await Promise.all(
-        paths
+        validPaths
           .filter((path) => !attachments.some((item) => item.path === path))
           .map(async (path) => {
             const metadata = await stat(path);
@@ -85,6 +106,8 @@
 
   let inputElement = $state<HTMLTextAreaElement>();
   let activeAgentMsgId = $state<string | null>(null);
+  let workingDirectory: String = $state('');
+  let alertDialog = $state<ReturnType<typeof AlertDialog>>();
 
   // --------------------------------------------------
   // SCROLLING
@@ -192,6 +215,13 @@
     }
 
     setupListeners();
+
+    async function getWorkingDir() {
+      const store = await Store.load('settings.json');
+      const savedWorkingDir = await store.get<{ value: string }>('WORKING_DIR');
+      if (savedWorkingDir) workingDirectory = savedWorkingDir.value;
+    }
+    getWorkingDir();
 
     // Listen for Gemini streaming tokens.
     listen<string>('agent-token', (event) => {
@@ -337,6 +367,7 @@
 </script>
 
 <div class="chat-page">
+  <AlertDialog bind:this={alertDialog} />
   {#if messages.length === 0}
     <NewChat
       {handleSendMessage}

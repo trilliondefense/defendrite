@@ -1,7 +1,7 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { emit, listen } from '@tauri-apps/api/event';
-      import {  type UnlistenFn } from '@tauri-apps/api/event';
+  import { type UnlistenFn } from '@tauri-apps/api/event';
 
   import { onMount, tick } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
@@ -9,15 +9,19 @@
   import { page } from '$app/state';
   import type { Message, DraftAttachment, Attachment, PendingToolCall } from '#lib/utils/types.ts';
   import ContinueChat from '#lib/components/ContinueChat.svelte';
+  import { Store } from '@tauri-apps/plugin-store';
+  import { isInside } from '#lib/utils/functions.ts';
+  import AlertDialog from '#lib/components/AlertDialog.svelte';
 
   const conversationId = $derived(page.params.id ?? '');
   let chatId = $derived(conversationId);
   let error = $state<string | null>(null);
+  let alertDialog = $state<ReturnType<typeof AlertDialog>>();
   $effect(() => {
     // Explicitly read conversationId here so Svelte tracks it as a dependency.
     // Every time the URL changes to a new UUID, this effect reruns.
     const activeId = conversationId;
-    chatId =conversationId
+    chatId = conversationId;
 
     if (activeId) {
       loadMessages(activeId);
@@ -37,7 +41,6 @@
       messages = await invoke<Message[]>('get_chat_messages', {
         conversationId: targetId,
       });
-      consoleLogTerminal(JSON.stringify(messages));
 
       await scrollToBottom();
     } catch (err) {
@@ -61,87 +64,76 @@
     });
   }
 
-  async function checkAgentRecovery(conversationId
-: string) {
-  try {
-    const info = await invoke<[string, string] | null>(
-      'get_recovery_info',
-      { conversationId: conversationId
- }
-    );
+  async function checkAgentRecovery(conversationId: string) {
+    try {
+      const info = await invoke<[string, string] | null>('get_recovery_info', {
+        conversationId: conversationId,
+      });
 
-    if (!info) {
-      recoveryRunId = null;
-      pendingToolCalls = [];
-      canResumeRun = false;
-      return;
+      if (!info) {
+        recoveryRunId = null;
+        pendingToolCalls = [];
+        canResumeRun = false;
+        return;
+      }
+
+      const [runId, status] = info;
+
+      recoveryRunId = runId;
+
+      canResumeRun =
+        status === 'interrupted' || status === 'waiting_for_tool' || status === 'needs_attention';
+
+      pendingToolCalls = await invoke<PendingToolCall[]>('get_pending_tool_calls', { runId });
+
+      if (status === 'running') {
+        handleResumeAgent();
+      }
+    } catch (error) {
+      console.error('Recovery detection failed:', error);
     }
+  }
 
-    const [runId, status] = info;
+  async function handleResumeAgent() {
+    if (!recoveryRunId || isLoading || isResuming) return;
 
-    recoveryRunId = runId;
+    isResuming = true;
+    isLoading = true;
 
-    canResumeRun =
-      status === 'interrupted' ||
-      status === 'waiting_for_tool' ||
-      status === 'needs_attention';
+    const agentMessageId = crypto.randomUUID();
 
-    pendingToolCalls = await invoke<PendingToolCall[]>(
-      'get_pending_tool_calls',
-      { runId }
-    );
+    activeAgentMsgId = agentMessageId;
 
-    if (status === "running"){
-      handleResumeAgent();
+    messages = [
+      ...messages,
+      {
+        id: agentMessageId,
+        conversationId: conversationId,
+        role: 'assistant',
+        content: '',
+        createdAt: Math.floor(Date.now() / 1000),
+        attachments: [],
+      },
+    ];
+
+    try {
+      await invoke('ask_agent', {
+        prompt: '',
+        conversationId: conversationId,
+        attachments: [],
+        runId: recoveryRunId,
+      });
+
+      await checkAgentRecovery(conversationId);
+    } catch (error) {
+      console.error('Agent recovery failed:', error);
+    } finally {
+      activeAgentMsgId = null;
+      isLoading = false;
+      isResuming = false;
     }
-    
-  } catch (error) {
-    console.error('Recovery detection failed:', error);
   }
-}
-
-async function handleResumeAgent() {
-  if (!recoveryRunId || isLoading || isResuming) return;
-
-  isResuming = true;
-  isLoading = true;
-
-  const agentMessageId = crypto.randomUUID();
-
-  activeAgentMsgId = agentMessageId;
-
-  messages = [
-    ...messages,
-    {
-      id: agentMessageId,
-      conversationId: conversationId,
-      role: "assistant",
-      content: '',
-      createdAt: Math.floor(Date.now() / 1000),
-      attachments: [],
-    },
-  ];
-
-  try {
-    await invoke('ask_agent', {
-      prompt: '',
-      conversationId: conversationId
-,
-      attachments: [],
-      runId: recoveryRunId,
-    });
-
-    await checkAgentRecovery(conversationId
-);
-
-  } catch (error) {
-    console.error('Agent recovery failed:', error);
-  } finally {
-    activeAgentMsgId = null;
-    isLoading = false;
-    isResuming = false;
-  }
-}
+  let workingDir: String = $state('');
 
   async function addAttachments() {
     if (isSelecting) return;
@@ -154,14 +146,30 @@ async function handleResumeAgent() {
         multiple: true,
         directory: false,
         title: 'Select attachments',
+        defaultPath: (workingDir as string) ?? undefined,
       });
 
       if (!selected) return;
 
       const paths = Array.isArray(selected) ? selected : [selected];
+      let validPaths = [];
+      let rejectionCount = 0;
+      for (const filePath of paths) {
+        if (workingDir && !(await isInside(filePath, workingDir as string))) {
+          rejectionCount += 1;
+          continue;
+        }
+        validPaths.push(filePath);
+      }
+
+      if (rejectionCount > 0) {
+        alertDialog?.show(
+          `${rejectionCount} file(s) were skipped because they are outside the working directory.`
+        );
+      }
 
       const newAttachments: Attachment[] = await Promise.all(
-        paths
+        validPaths
           .filter((path) => !attachments.some((item) => item.path === path))
           .map(async (path) => {
             const metadata = await stat(path);
@@ -185,7 +193,6 @@ async function handleResumeAgent() {
       isSelecting = false;
     }
   }
-
 
   function removeAttachment(id: string) {
     attachments = attachments.filter((attachment) => attachment.id !== id);
@@ -256,8 +263,8 @@ async function handleResumeAgent() {
       event.preventDefault();
       focusInput();
     }
-  }    let newStatus = $state('Waiting...');
-
+  }
+  let newStatus = $state('Waiting...');
 
   // --------------------------------------------------
   // GLOBAL STREAMING EVENT LISTENER
@@ -269,20 +276,28 @@ async function handleResumeAgent() {
 
     // Read model preference.
     modelName = localStorage.getItem('modelName');
-       let unlistenStatus: UnlistenFn;
-        async function setupListeners() {
+    let unlistenStatus: UnlistenFn;
+    async function setupListeners() {
       // 1. Listen for the simple string event
       unlistenStatus = await listen<string>('status-update', async (event) => {
         newStatus = event.payload;
-        if(newStatus === "Done"){
+        if (newStatus === 'Done') {
           await loadMessages();
         }
       });
-
     }
+    async function getWorkdingDir() {
+      let store = await Store.get('settings.json');
+      if (store) {
+        let storedWorkingDir = await store.get<{ value: String }>('WORKING_DIR');
+        if (storedWorkingDir) {
+          workingDir = storedWorkingDir.value;
+        }
+      }
+    }
+    getWorkdingDir();
 
     setupListeners();
-
 
     // Listen for Gemini streaming tokens.
     listen<string>('agent-token', (event) => {
@@ -315,14 +330,14 @@ async function handleResumeAgent() {
     // Register keyboard shortcuts.
     window.addEventListener('keydown', handleGlobalKeydown);
 
-     if (conversationId) {
-        void checkAgentRecovery(conversationId);
-      }
+    if (conversationId) {
+      void checkAgentRecovery(conversationId);
+    }
     focusInput();
 
     // Cleanup.
     return () => {
-            if (unlistenStatus) unlistenStatus();
+      if (unlistenStatus) unlistenStatus();
 
       disposed = true;
 
@@ -376,7 +391,7 @@ async function handleResumeAgent() {
     const agentMessage: Message = {
       id: agentMessageId,
       conversationId,
-      role: "assistant",
+      role: 'assistant',
       content: '',
       createdAt: now,
       attachments: [],
@@ -389,12 +404,11 @@ async function handleResumeAgent() {
     void scrollToBottom();
 
     try {
-
       await invoke('ask_agent', {
         prompt,
         conversationId: conversationId,
         attachments: messageAttachments,
-          runId: null,
+        runId: null,
       });
 
       await emit('chat-created', {});
@@ -422,6 +436,7 @@ async function handleResumeAgent() {
 </script>
 
 {#key page.url.pathname}
+  <AlertDialog bind:this={alertDialog} />
   <div class="chat-page">
     {#if messages.length === 0}
       <main class="chat-home"></main>
@@ -440,11 +455,10 @@ async function handleResumeAgent() {
         {messages}
         {viewportElement}
         bind:bottomElement
-
-      {handleResumeAgent}
-      bind:canResumeRun
-      bind:pendingToolCalls
-      bind:isResuming
+        {handleResumeAgent}
+        bind:canResumeRun
+        bind:pendingToolCalls
+        bind:isResuming
       />
     {/if}
   </div>

@@ -23,6 +23,7 @@
   let apiKey = $state('');
   let modelName = $state('gemini-3.5-flash-lite');
   let provider = $state('google');
+  let workingDirectory = $state("");
   let dbHistoryKey = $state('');
   let streamingOutput = $state('');
   let statusLog = $state('');
@@ -46,7 +47,8 @@
         await store.set('HARNESS_MODEL_NAME', { value: modelName });
         await store.set('HARNESS_HISTORY_DB_KEY', { value: dbHistoryKey });
         await store.set('AGENT_PROVIDER', { value: provider });
-        
+        await store.set('WORKING_DIR', { value: workingDirectory });
+        config = updateWorkingDirInConfig(config,workingDirectory);
         const parsed = JSON.parse(config);
 
         loading = true;
@@ -71,7 +73,33 @@
   async function cancelEdit() {
     editing = false;
     await loadConfig();
-  }
+  }function updateWorkingDirInConfig(configJson: string, newWorkingDir: string): string {
+      const parsed = JSON.parse(configJson);
+
+      if (Array.isArray(parsed.servers)) {
+        const fsServer = parsed.servers.find((s: any) => s.name === 'filesystem');
+
+        if (fsServer) {
+          // Ensure `env` exists and is a valid object even if it was missing or `null`
+          if (!fsServer.env || typeof fsServer.env !== 'object' || Array.isArray(fsServer.env)) {
+            fsServer.env = {};
+          }
+
+          const trimmedDir = newWorkingDir.trim();
+          if (trimmedDir) {
+            // Creates `WORKING_DIR` if it didn't exist, or updates it if it did
+            fsServer.env.WORKING_DIR = trimmedDir;
+          } else {
+            // Removes `WORKING_DIR` cleanly if the user clears the setting
+            delete fsServer.env.WORKING_DIR;
+          }
+        }
+      }
+
+      return JSON.stringify(parsed, null, 2);
+    }
+
+
   async function loadConfig() {
     loading = true;
     error = '';
@@ -116,11 +144,14 @@
         const savedModel = await store.get<{ value: string }>('HARNESS_MODEL_NAME');
         const savedDBKey = await store.get<{ value: string }>('HARNESS_HISTORY_DB_KEY');
         const savedProvider = await store.get<{ value: string }>('AGENT_PROVIDER');
+        const savedWorkingDirector = await store.get<{ value: string }>('WORKING_DIR');
 
         if (savedKey) apiKey = savedKey.value;
         if (savedModel) modelName = savedModel.value;
         if (savedDBKey) dbHistoryKey = savedDBKey.value;
         if (savedProvider) provider = savedProvider.value;
+
+        if (savedWorkingDirector) workingDirectory = savedWorkingDirector.value;
 
         localStorage.setItem('modelName', modelName);
         localStorage.setItem('provider', provider);
@@ -444,6 +475,26 @@
               type="password"
               bind:value={dbHistoryKey}
               placeholder="AIzaSy..."
+              style="flex: 1; padding: 0.5rem 0.75rem; border-radius: 4px; border: 1px solid #ccc; font-family: monospace; font-size: 0.9rem;"
+            />
+          </div>
+        </div>
+        <div
+          class="setting-row credentials-row"
+          style="flex-direction: column; align-items: flex-start; gap: 0.75rem;"
+        >
+          <div class="setting-copy">
+            <h3>Agent Working Directory</h3>
+            <p>
+              Allow agent access to a directory where files can be read and written to. 
+            </p>
+          </div>
+
+          <div style="display: flex; gap: 0.5rem; width: 100%;">
+            <input
+              type="text"
+              bind:value={workingDirectory}
+              placeholder="place/for-agent/to-work"
               style="flex: 1; padding: 0.5rem 0.75rem; border-radius: 4px; border: 1px solid #ccc; font-family: monospace; font-size: 0.9rem;"
             />
           </div>
