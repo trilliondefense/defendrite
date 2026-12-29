@@ -202,8 +202,8 @@ impl McpManager {
         let mut all_tools = Vec::new();
 
         for server in server_names {
-            match self.ensure_connected(&server).await{
-                Ok(_)=>{
+            match self.ensure_connected(&server).await {
+                Ok(_) => {
                     let clients = self.clients.lock().await;
 
                     let client = clients.get(&server).ok_or("MCP connection missing")?;
@@ -220,12 +220,14 @@ impl McpManager {
                         });
                     }
                 }
-                ,Err(err)=>{
-                    println!("Unabled to connect to server {} because {}",server,err.to_string());
+                Err(err) => {
+                    println!(
+                        "Unabled to connect to server {} because {}",
+                        server,
+                        err.to_string()
+                    );
                 }
             };
-
-           
         }
 
         Ok(all_tools)

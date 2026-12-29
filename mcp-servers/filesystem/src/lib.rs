@@ -7,16 +7,15 @@ mod playbook;
 mod report;
 
 #[derive(Clone)]
-struct FilesystemHandler{
+struct FilesystemHandler {
     working_dir: String, // Or PathBuf
 }
 #[tool_router(server_handler)]
 impl FilesystemHandler {
-
     fn validate_working_paths(&self, paths: &mut [&mut String]) -> Result<(), String> {
         if self.working_dir.is_empty() {
             // return Err("Not allowed: working directory is not configured.".to_string());
-            return Ok(())
+            return Ok(());
         }
 
         let work_dir = Path::new(&self.working_dir)
@@ -69,10 +68,9 @@ impl FilesystemHandler {
         &self,
         Parameters(mut args): Parameters<file::models::UnzipArgs>,
     ) -> Result<String, String> {
-        self.validate_working_paths(&mut [&mut args.zip_path,&mut args.output_dir])?;
+        self.validate_working_paths(&mut [&mut args.zip_path, &mut args.output_dir])?;
         file::unzip_file(args)
     }
-
 
     #[tool(
         description = "List files and folders of the given directory.",
@@ -82,14 +80,15 @@ impl FilesystemHandler {
         &self,
         Parameters(mut args): Parameters<file::models::ListArgs>,
     ) -> Result<String, String> {
-        if self.working_dir.is_empty(){
-            return Ok(format!("Please tell the user to set the WORKING_DIR env to be able to use this tool."))
+        if self.working_dir.is_empty() {
+            return Ok(format!(
+                "Please tell the user to set the WORKING_DIR env to be able to use this tool."
+            ));
         }
         self.validate_working_paths(&mut [&mut args.working_directory])?;
 
         file::list_files(args)
     }
-
 
     #[tool(
         description = "Validate a local file and generate a lightweight reference ticket ('local-file://...'). Pass this exact reference string directly into any tool argument expecting file contents, media data, or Base64-encoded bytes—the host runtime automatically resolves and encodes the file during execution."

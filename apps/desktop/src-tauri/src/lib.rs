@@ -59,12 +59,12 @@ async fn ask_agent(
             "SETUP_REQUIRED: Google AI Studio API key is missing. Please add your key in Workspace settings.".into()
         );
     }
-    let working_dir : String = match store.get("WORKING_DIR") {
-    Some(value) => match value.get("value").and_then(|v| v.as_str()) {
-        Some(key) if !key.trim().is_empty() => key.to_string(),
-        _ => "".to_string(),
-    },
-    None => "".to_string(),
+    let working_dir: String = match store.get("WORKING_DIR") {
+        Some(value) => match value.get("value").and_then(|v| v.as_str()) {
+            Some(key) if !key.trim().is_empty() => key.to_string(),
+            _ => "".to_string(),
+        },
+        None => "".to_string(),
     };
 
     // Send the prompt to the selected conversation.
@@ -139,7 +139,6 @@ fn get_chat_messages(
 ) -> Result<Vec<runtime::Message>, String> {
     runtime::get_chat_messages(&app_handle, &conversation_id)
 }
-
 
 #[tauri::command]
 fn get_chat_messages_from_id(

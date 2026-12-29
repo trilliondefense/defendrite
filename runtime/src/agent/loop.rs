@@ -119,7 +119,9 @@ pub async fn run(
         // 7. Context compaction.
         if context.should_compact(&effective_system_prompt, active_history, &tools_value) {
             println!("Starting context compaction.");
-            app_handle.emit("status-update", "Building a compact summary!").unwrap();
+            app_handle
+                .emit("status-update", "Building a compact summary!")
+                .unwrap();
 
             let batch = context
                 .prepare_compaction(active_history)
@@ -438,7 +440,8 @@ pub async fn run(
                 &response_text,
                 tool_calls_json.as_deref(),
                 None,
-                None,None
+                None,
+                None,
             )?;
             // storage::save_message(
             //     &db,
@@ -498,7 +501,6 @@ pub async fn run(
             storage::complete_run(&mut db, run_id, conversation_id)?;
             app_handle.emit("status-update", "Done").unwrap();
 
-
             return Ok(AgentResult {
                 answer: response_text,
                 context_summary: context.summary().content.clone(),
@@ -512,8 +514,9 @@ pub async fn run(
         for (name, args) in tool_calls {
             println!("Executing MCP tool: {}", name);
             println!("Arguments: {}", args);
-            app_handle.emit("status-update", format!("Executing tool call {name}")).unwrap();
-
+            app_handle
+                .emit("status-update", format!("Executing tool call {name}"))
+                .unwrap();
 
             // Check cancellation before executing each tool.
             {
@@ -713,7 +716,9 @@ pub async fn run(
                 };
 
             println!("MCP tool result: {}", response_body);
-            app_handle.emit("status-update", format!("Done Executing {name}")).unwrap();
+            app_handle
+                .emit("status-update", format!("Done Executing {name}"))
+                .unwrap();
 
             // 16. Persist tool result immediately.
             {
@@ -760,9 +765,7 @@ pub async fn run(
                     None,
                     Some(&tool_call_id),
                     Some(&current_tool_call_name),
-                    Some(&current_tool_call_args)
-                    
-                    
+                    Some(&current_tool_call_args),
                 )?;
 
                 storage::update_run_status(&db, run_id, "running", None)?;

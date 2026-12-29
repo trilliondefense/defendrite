@@ -565,19 +565,27 @@ pub async fn handle_agent_request(
             }
         }
 
-        let user_message_id =
-            match storage::save_message(&db, conversation_id, "user", prompt, None, None,None,None) {
-                Ok(id) => id,
-                Err(error) => {
-                    let _ = storage::update_run_status(
-                        &db,
-                        &run_id,
-                        "failed",
-                        Some("Failed to persist user message"),
-                    );
-                    return emit_error(app_handle, &format!("Could not save message: {error}"));
-                }
-            };
+        let user_message_id = match storage::save_message(
+            &db,
+            conversation_id,
+            "user",
+            prompt,
+            None,
+            None,
+            None,
+            None,
+        ) {
+            Ok(id) => id,
+            Err(error) => {
+                let _ = storage::update_run_status(
+                    &db,
+                    &run_id,
+                    "failed",
+                    Some("Failed to persist user message"),
+                );
+                return emit_error(app_handle, &format!("Could not save message: {error}"));
+            }
+        };
 
         if let Err(error) = storage::save_message_attachments(&db, user_message_id, attachments) {
             return emit_error(app_handle, &format!("Could not save attachments: {error}"));
@@ -759,7 +767,7 @@ pub async fn handle_agent_request(
             // Execute existing pending tool call.
 
             let current_tool_call_name = call.tool_name.clone();
-            let current_tool_call_args = args.clone();  
+            let current_tool_call_args = args.clone();
             let tool_result = mcp_manager
                 .execute_tool(&call.server_name, &call.tool_name, args.clone())
                 .await;
@@ -850,7 +858,6 @@ pub async fn handle_agent_request(
                     "tool_call_id": call.id
                 });
 
-
                 if let Err(error) = storage::save_message(
                     &db,
                     conversation_id,
@@ -859,8 +866,7 @@ pub async fn handle_agent_request(
                     None,
                     Some(&call.id),
                     Some(&current_tool_call_name),
-                    Some(&current_tool_call_args)
-                    
+                    Some(&current_tool_call_args),
                 ) {
                     return emit_error(app_handle, &format!("Could not save tool result: {error}"));
                 }
@@ -917,10 +923,11 @@ pub async fn handle_agent_request(
                     ));
                 }
             }
-            if !working_dir.is_empty(){
-                text.push_str(&format!("\n\nWorking Directory for this message :{working_dir}\n 
-                and Conversation ID for this message is {conversation_id} ",));
-
+            if !working_dir.is_empty() {
+                text.push_str(&format!(
+                    "\n\nWorking Directory for this message :{working_dir}\n 
+                and Conversation ID for this message is {conversation_id} ",
+                ));
             }
 
             json!({
