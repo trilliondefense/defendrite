@@ -10,8 +10,6 @@
     "dialog:allow-open",
     "opener:allow-open-path",
     "fs:allow-stat",
-    "fs:allow-mkdir",
-    "fs:allow-exists",
     {
       "identifier": "opener:allow-open-path",
       "allow": [

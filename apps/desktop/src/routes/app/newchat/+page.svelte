@@ -280,10 +280,11 @@
     conversationId = chat.id;
   
     if (workingDirectory !=="" && conversationId){
-      const conversationDir = await join(workingDirectory as string,conversationId) ;
-      if (!(await exists(conversationDir))){
-        await mkdir(conversationDir,{recursive:true})
-      }
+      
+        await invoke('create_agent_dir', {
+          config: workingDirectory,
+          conversationId : conversationId
+        });
     }
     return chat.id;
   }
