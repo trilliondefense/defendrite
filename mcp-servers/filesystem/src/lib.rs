@@ -73,6 +73,24 @@ impl FilesystemHandler {
         file::unzip_file(args)
     }
 
+
+    #[tool(
+        description = "List files and folders of the given directory.",
+        annotations(read_only_hint = false)
+    )]
+    fn list_files_and_folders(
+        &self,
+        Parameters(mut args): Parameters<file::models::ListArgs>,
+    ) -> Result<String, String> {
+        if self.working_dir.is_empty(){
+            return Ok(format!("Please tell the user to set the WORKING_DIR env to be able to use this tool."))
+        }
+        self.validate_working_paths(&mut [&mut args.path])?;
+
+        file::list_files(args)
+    }
+
+
     #[tool(
         description = "Validate a local file and generate a lightweight reference ticket ('local-file://...'). Pass this exact reference string directly into any tool argument expecting file contents, media data, or Base64-encoded bytes—the host runtime automatically resolves and encodes the file during execution."
     )]
