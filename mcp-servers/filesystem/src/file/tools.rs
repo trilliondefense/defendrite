@@ -1,7 +1,43 @@
+use crate::file::models::ListArgs;
+
 use super::models::{ConvertArgs, FileTicketArgs, UnzipArgs};
 use anydoc::to_markdown_bytes;
 use std::fs;
 use std::path::Path;
+
+
+pub fn list_files(args: ListArgs) -> Result<String, String> {
+    
+    let path = Path::new(&args.path);
+    let mut files : Vec<String>= Vec::new();
+    let mut folders : Vec<String>= Vec::new();
+    
+    if !path.exists() {
+        
+        return Err("The specified file path could not be found:".to_string());
+    }
+    for entry in fs::read_dir(args.path).map_err(|err| err.to_string())?{
+        let entry = entry.map_err(|err| err.to_string())? ; 
+        let file_name = entry.file_name().to_string_lossy().into_owned();
+        if entry.file_type().map_err(|err| err.to_string())?.is_file(){
+            files.push(file_name);
+        }else{
+            folders.push(file_name);
+
+        }
+
+    }
+    let files_string = if files.is_empty() {format!("No Files")} else {
+        files.join(",")
+    };
+    let folder_string = if folders.is_empty() {format!("No Folders")} else {
+        folders.join(",")
+    };
+    Ok(format!("Listing the fles and folders:\n\n
+    Files : \n {files_string} \n\n Folders : \n {folder_string}
+    "))
+    
+}
 
 pub fn read_file(args: ConvertArgs) -> Result<String, String> {
     let log_path = "/tmp/filesystem-mcp.log";

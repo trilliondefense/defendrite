@@ -21,3 +21,8 @@ pub struct FileTicketArgs {
     /// Path to the local file (image, audio, video, document, etc.).
     pub file_path: String,
 }
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub struct ListArgs {
+    pub path: String,
+}
