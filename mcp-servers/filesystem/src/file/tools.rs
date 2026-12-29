@@ -21,6 +21,9 @@ pub fn list_files(args: ListArgs) -> Result<String, String> {
         
         return Err("The specified file path could not be found:".to_string());
     }
+    if  !path.starts_with(&args.working_directory){
+        return Err("Access Denied: Invalid Path".to_string());
+    }
     for entry in fs::read_dir(path).map_err(|err| err.to_string())?{
         let entry = entry.map_err(|err| err.to_string())? ; 
         let file_name = entry.file_name().to_string_lossy().into_owned();
