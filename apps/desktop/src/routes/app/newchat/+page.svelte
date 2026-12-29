@@ -10,12 +10,10 @@
   import ContinueChat from '#lib/components/ContinueChat.svelte';
   import type { Message, Conversation, DraftAttachment, Attachment } from '#lib/utils/types.ts';
   import { Store } from '@tauri-apps/plugin-store';
-  import { message } from '@tauri-apps/plugin-dialog';
 
   let attachments = $state<DraftAttachment[]>([]);
 
   let isSelecting = $state(false);
-  import { resolve, sep } from '@tauri-apps/api/path';
   import AlertDialog from '#lib/components/AlertDialog.svelte';
   import { isInside } from '#lib/utils/functions.ts';
 
