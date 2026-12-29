@@ -1,3 +1,5 @@
+use std::{fs, path::Path};
+
 use runtime::{Attachment, McpConfig, McpServerConfig};
 use tauri::Manager;
 use tauri_plugin_store::StoreExt;
@@ -455,6 +457,17 @@ fn resume_agent_run(app_handle: tauri::AppHandle, run_id: String) -> Result<(), 
     runtime::resume_agent_run(&app_handle, &run_id)
 }
 
+
+#[tauri::command]
+fn create_agent_dir(app_handle: tauri::AppHandle, working_dir: String,conversation_id : String) -> Result<(), String> {
+    let path  = Path::new(&working_dir).join(&conversation_id);
+    if !path.starts_with(&working_dir) {
+        return Err("Access Denied: Invalid Path".to_string());
+    }
+    fs::create_dir_all(path).map_err(|err| format!("Failed to create Directory{}",err.to_string()))?;
+    Ok(())
+}
+
 #[tauri::command]
 fn associate_run_input(
     app_handle: tauri::AppHandle,
@@ -537,6 +550,7 @@ pub fn run() {
             associate_run_input,
             get_recovery_info,
             get_chat_messages_from_id,
+            create_agent_dir,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
