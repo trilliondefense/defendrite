@@ -59,12 +59,20 @@ async fn ask_agent(
             "SETUP_REQUIRED: Google AI Studio API key is missing. Please add your key in Workspace settings.".into()
         );
     }
+    let working_dir : String = match store.get("WORKING_DIR") {
+    Some(value) => match value.get("value").and_then(|v| v.as_str()) {
+        Some(key) if !key.trim().is_empty() => key.to_string(),
+        _ => "".to_string(),
+    },
+    None => "".to_string(),
+    };
 
     // Send the prompt to the selected conversation.
 
     let result = runtime::handle_agent_request(
         &prompt,
         &conversation_id,
+        &working_dir,
         &attachments[..],
         &app_handle,
         run_id.as_deref(),

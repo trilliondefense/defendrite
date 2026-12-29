@@ -425,6 +425,7 @@ fn register_attachment_evidence(
 pub async fn handle_agent_request(
     prompt: &str,
     conversation_id: &str,
+    working_dir: &str,
     attachments: &[Attachment],
     app_handle: &AppHandle,
     existing_run_id: Option<&str>,
@@ -915,6 +916,11 @@ pub async fn handle_agent_request(
                         attachment.name, attachment.path
                     ));
                 }
+            }
+            if !working_dir.is_empty(){
+                text.push_str(&format!("\n\nWorking Directory for this message :{working_dir}\n 
+                and Conversation ID for this message is {conversation_id} ",));
+
             }
 
             json!({
