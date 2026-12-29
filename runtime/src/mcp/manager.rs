@@ -202,24 +202,30 @@ impl McpManager {
         let mut all_tools = Vec::new();
 
         for server in server_names {
-            self.ensure_connected(&server).await?;
+            match self.ensure_connected(&server).await{
+                Ok(_)=>{
+                    let clients = self.clients.lock().await;
 
-            let clients = self.clients.lock().await;
+                    let client = clients.get(&server).ok_or("MCP connection missing")?;
 
-            let client = clients.get(&server).ok_or("MCP connection missing")?;
+                    let result = client.list_all_tools().await?;
 
-            let result = client.list_all_tools().await?;
-            println!("[REMOVE] ALL TOOLS {:?}", result);
+                    for tool in result {
+                        all_tools.push(McpTool {
+                            server: server.clone(),
+                            name: tool.name.to_string(),
+                            description: tool.description.as_deref().unwrap_or("").to_string(),
+                            input_schema: serde_json::to_value(&tool.input_schema)?,
+                            is_cachable: tool.annotations.and_then(|a| a.read_only_hint),
+                        });
+                    }
+                }
+                ,Err(err)=>{
+                    println!("Unabled to connect to server {} because {}",server,err.to_string());
+                }
+            };
 
-            for tool in result {
-                all_tools.push(McpTool {
-                    server: server.clone(),
-                    name: tool.name.to_string(),
-                    description: tool.description.as_deref().unwrap_or("").to_string(),
-                    input_schema: serde_json::to_value(&tool.input_schema)?,
-                    is_cachable: tool.annotations.and_then(|a| a.read_only_hint),
-                });
-            }
+           
         }
 
         Ok(all_tools)
