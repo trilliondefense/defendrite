@@ -85,7 +85,7 @@ impl FilesystemHandler {
         if self.working_dir.is_empty(){
             return Ok(format!("Please tell the user to set the WORKING_DIR env to be able to use this tool."))
         }
-        self.validate_working_paths(&mut [&mut args.path])?;
+        self.validate_working_paths(&mut [&mut args.working_directory])?;
 
         file::list_files(args)
     }

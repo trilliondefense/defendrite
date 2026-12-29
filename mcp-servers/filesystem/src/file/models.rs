@@ -24,5 +24,7 @@ pub struct FileTicketArgs {
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 pub struct ListArgs {
-    pub path: String,
+    pub working_directory: String,
+    pub conversation_id : String,
+    pub subpath : Option<String>
 }
