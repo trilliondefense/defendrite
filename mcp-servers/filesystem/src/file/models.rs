@@ -26,5 +26,5 @@ pub struct FileTicketArgs {
 pub struct ListArgs {
     pub working_directory: String,
     pub conversation_id: String,
-    pub subpath: Option<String>,
+    pub subpath: String,
 }

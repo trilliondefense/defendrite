@@ -7,10 +7,7 @@ use std::path::Path;
 
 pub fn list_files(args: ListArgs) -> Result<String, String> {
     let base_path = Path::new(&args.working_directory).join(args.conversation_id);
-    let path = match args.subpath {
-        Some(rel) if !rel.is_empty() => base_path.join(rel),
-        _ => base_path,
-    };
+    let path =  if !args.subpath.is_empty(){base_path.join(args.subpath)}  else {base_path};
     let mut files: Vec<String> = Vec::new();
     let mut folders: Vec<String> = Vec::new();
 
